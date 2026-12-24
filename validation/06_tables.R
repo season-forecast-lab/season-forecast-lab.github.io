@@ -53,7 +53,9 @@ tables_of <- function(division) {
   note("error_half_season", mean(err$final[abs(NJ - B$J - NJ / 2) <= 1])); note("blocks", n_distinct(paste(B$s, B$b)))
 
   by_stage <- function(x, J, name) tibble(stage = c(stage(J), rep("Total", length(x))), x = c(x, x)) |> group_by(stage) |> summarise("{name}" := mean(x), .groups = "drop")
-  out$accuracy_by_stage <- imap_dfr(err, ~ mutate(by_stage(.x, B$J, "error"), forecast = .y)) |>
+  # error_low, error_high: 95% bootstrap interval over seasons (only for all the forecasts together)
+  out$accuracy_by_stage <- imap_dfr(err, ~ by_stage(.x, B$J, "error") |> mutate(forecast = .y) |>
+      left_join(transmute(bootstrap_seasons(B$s, .x), stage = "Total", error_low = low, error_high = high), by = "stage")) |>
     left_join(imap_dfr(rps_arm, ~ mutate(by_stage(.x, later$J, "rps"), forecast = .y)), by = c("forecast", "stage")) |> relocate(forecast)
   out$error_curve <- imap_dfr(err, ~ tibble(forecast = .y, to_go = round(NJ - B$J), x = .x)) |> group_by(forecast, to_go) |> summarise(error = mean(x), .groups = "drop")
   pairs <- list("Final - market only (value of Elo)" = c("final", "market"), "Final + goals model - final (value of goals)" = c("with_goals", "final"),
@@ -130,15 +132,27 @@ tables_of <- function(division) {
   chosen <- map_dfr(EVAL, function(s) { r <- cand |> filter(season < s) |> group_by(rule) |> summarise(is = mean(is), .groups = "drop") |> slice_min(is, n = 1, with_ties = FALSE); filter(cand, season == s, rule == r$rule) })
   prod <- filter(d, variant == fo$production, season %in% EVAL)
   ev <- bind_rows(mutate(chosen, calibration = "chosen with previous seasons"), mutate(prod, calibration = "production"), mutate(filter(d, variant == "none", season %in% EVAL), calibration = "none"))
-  out$intervals <- bind_rows(ev, mutate(ev, stage = "Total")) |> group_by(calibration, stage) |> summarise(coverage = mean(inside), interval_score = mean(is), brier = mean(brier), .groups = "drop")
+  ev <- bind_rows(ev, mutate(ev, stage = "Total"))
+  # 95% bootstrap intervals over seasons, and differences with respect to the simulations without strength changes
+  by_season <- ev |> group_by(calibration, stage, season) |> summarise(coverage = mean(inside), interval_score = mean(is), brier = mean(brier), .groups = "drop")
+  ci <- function(x) { b <- bootstrap_seasons(seq_along(x), x); c(b$low, b$high) }
+  out$intervals <- ev |> group_by(calibration, stage) |> summarise(coverage = mean(inside), interval_score = mean(is), brier = mean(brier), .groups = "drop") |>
+    left_join(by_season |> group_by(calibration, stage) |> summarise(coverage_low = ci(coverage)[1], coverage_high = ci(coverage)[2],
+                                                                     interval_score_low = ci(interval_score)[1], interval_score_high = ci(interval_score)[2], .groups = "drop"), by = c("calibration", "stage"))
+  out$interval_differences <- expand_grid(calibration = c("production", "chosen with previous seasons"), measure = c("coverage", "interval_score", "brier"), stage = unique(by_season$stage)) |>
+    pmap_dfr(function(calibration, measure, stage) { x <- by_season[by_season$stage == stage, ]; a <- x[x$calibration == calibration, ]; b <- x[x$calibration == "none", ]
+      stopifnot(all(a$season == b$season)); mutate(bootstrap_seasons(a$season, a[[measure]] - b[[measure]]), calibration = calibration, measure = measure, stage = stage, .before = 1) })
   out$interval_rules <- distinct(chosen, season, rule)
   out$drift <- tibble(season = names(dr$drift), drift = unname(dr$drift), drift_all = dr$drift_all)
   out$drift_by_lag <- dr$pairs |> group_by(lag) |> summarise(variance = mean(v), n = n())
   note("drift_r2", summary(lm(variance ~ lag, out$drift_by_lag, weights = n))$r.squared)
 
   # ---------- Reliability and skill of the zone probabilities
-  L <- map_dfr(zn, function(q) tibble(zone = q, J = prod$J, p = prod[[q]], y = as.numeric(prod[[paste0(q, "_actual")]]))) |> filter(!is.na(p))
-  out$reliability <- L |> mutate(group = cut(p, c(-.01, .02, seq(.1, .9, .1), .98, 1))) |> group_by(zone, group) |> summarise(n = n(), forecast = mean(p), observed = mean(y), .groups = "drop")
+  L <- map_dfr(zn, function(q) tibble(zone = q, season = prod$season, J = prod$J, p = prod[[q]], y = as.numeric(prod[[paste0(q, "_actual")]]))) |> filter(!is.na(p))
+  out$reliability <- L |> mutate(group = cut(p, c(-.01, .02, seq(.1, .9, .1), .98, 1))) |> group_by(zone, group) |>
+    group_modify(function(x, key) { s <- x |> group_by(season) |> summarise(y = sum(y), n = n(), .groups = "drop"); set.seed(1)   # bootstrap over seasons
+      bs <- replicate(2000, { k <- sample(nrow(s), replace = TRUE); sum(s$y[k]) / sum(s$n[k]) })
+      tibble(n = nrow(x), forecast = mean(x$p), observed = mean(x$y), observed_low = quantile(bs, 0.025, names = FALSE), observed_high = quantile(bs, 0.975, names = FALSE)) }) |> ungroup()
   out$zone_skill <- L |> group_by(zone) |> mutate(b = mean(y)) |> group_by(zone, stage = stage5(J)) |> summarise(brier = mean((p - y)^2), reference = mean((b - y)^2), .groups = "drop") |> mutate(skill = 1 - brier / reference)
 
   # ---------- Dynamic model, same teams and blocks

@@ -1,4 +1,4 @@
-# Forecast of the final standings of a football league from betting odds.
+# Forecast of the final standings of a football league from betting odds and Elo ratings.
 #
 # Match model:   Poisson goals with the Dixon-Coles correction; attack a_i and defence d_i of each team (Section 4.1)
 # Estimation:    strengths fitted to the bookmaker-implied probabilities by cross-entropy (Section 4.2)

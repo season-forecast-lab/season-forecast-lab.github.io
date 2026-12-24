@@ -1,4 +1,4 @@
-# Time of a single fit under production conditions (Section 6.5): one process, idle computer, current season, numerical gradient and no
+# Time of a single fit under production conditions (Section 3): one process, idle computer, current season, numerical gradient and no
 # warm start. Median of three runs.   Writes results/timing.csv.   About 20 minutes.
 source("validation/common.R", encoding = "UTF-8")
 fit_market_squared <- function(m, ref_date, n, xi, eta) {      # fit_market() with squared error instead of cross-entropy

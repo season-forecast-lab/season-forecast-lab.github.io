@@ -1,4 +1,4 @@
-# Season forecasts for Spanish football from betting odds
+# Season forecasts for Spanish football from betting odds and Elo ratings
 
 Code and derived results of the paper *Daily forecasting of final standings in Spanish football's first and second divisions*,
 and the page with the live forecasts of the 2026/27 season.
@@ -11,7 +11,7 @@ forecast is updated every morning, once the results and odds have been updated, 
 
 | Path | Contents |
 |---|---|
-| `R/model.R` | The model: estimation from odds, Elo prior, combination, exact expected points, simulation, tie-breaks, calibration |
+| `R/model.R` | The model: estimation from betting odds, Elo prior, combination, exact expected points, simulation, tie-breaks, calibration |
 | `R/data.R` | Reading of the data sources |
 | `R/matchdays.R`, `R/charts.R` | Matchday of each match, charts and table of the page |
 | `run_forecast.R` | Forecast of the current season from public files only |
@@ -47,19 +47,20 @@ Rscript validation/06_tables.R       # results/*.csv (1 min)
 Times with 12 cores; the variable `CORES` sets their number. `validation/check_fast.R` checks that the fast functions used in the validation
 agree with the ones of the live system, and `validation/07_timing.R` measures the time of each fit.
 
+The columns `low` and `high` (alone or after the name of a measure) are 95% bootstrap intervals over seasons.
+
 | Paper | File in `results/` |
 |---|---|
-| Section 3 (matches) | `dataset.csv` |
+| Section 3 (matches; computing time) | `dataset.csv`, `timing.csv` |
 | Section 4.6 (drift of the strengths) | `drift.csv`, `drift_by_lag.csv` |
 | Table 1 and Figure 1 | `accuracy_by_stage.csv`, `error_curve.csv` |
 | Table 2 | `ablation.csv` |
 | Section 6.1 (ClubElo) | `clubelo.csv` |
 | Figure 2 | `hyperparameter_surface.csv` |
 | Table 3 | `rolling_selection.csv`, `selected_hyperparameters.csv` |
-| Table 4 and Figure 3 | `intervals.csv`, `interval_rules.csv` |
+| Table 4, Figure 3 and Section 6.3 (differences) | `intervals.csv`, `interval_differences.csv`, `interval_rules.csv` |
 | Figure 4 | `reliability.csv`, `zone_skill.csv` |
 | Table 5 | `dynamic.csv`, `dynamic_differences.csv` |
-| Section 6.5 (computing time) | `timing.csv` |
 | Other figures quoted in the text | `text_figures.csv` |
 | Forecast of each team before each round, 2008/09-2025/26 | `validation_first.csv`, `validation_second.csv` |
 
