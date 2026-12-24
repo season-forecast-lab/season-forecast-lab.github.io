@@ -21,7 +21,7 @@ for (d in names(DIVISIONS)) {
   write_csv(select(played, date, home, away, hg, ag), sprintf("data/live/matches_%s.csv", d))
   status <- bind_rows(status, tibble(
     division = d, updated_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), matches_played = nrow(played), J = round(J, 2),
-    elo_weight = elo_weight(J, !is.null(elo)), upcoming_with_odds = NROW(upcoming), n_sim = N_SIM, model_version = MODEL_VERSION))
+    elo_weight = elo_weight(J, DIVISIONS[[d]]$elo_weight, !is.null(elo)), upcoming_with_odds = NROW(upcoming), n_sim = N_SIM, model_version = MODEL_VERSION))
   cat("\n", DIVISIONS[[d]]$name, ": ", nrow(played), " matches played, ", NROW(upcoming), " upcoming matches with odds\n", sep = "")
   print(as.data.frame(mutate(f$forecast, across(where(is.numeric), ~ round(.x, 3)))), row.names = FALSE)
 }

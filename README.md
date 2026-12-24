@@ -39,6 +39,7 @@ hours and the odds of the next round from several bookmakers, so that its figure
 Rscript validation/01_data.R         # downloads and prepares the data (a few minutes)
 Rscript validation/02_elo.R          # Elo rating and its model (1 min)
 Rscript validation/03_grid.R         # market model with every value of the hyperparameters (15 min)
+Rscript validation/03b_goals.R       # goal-based model used for comparison (10 min)
 Rscript validation/04_forecasts.R    # forecasts of final points and intervals before every round (20 min)
 Rscript validation/05_dynamic.R      # dynamic model (5 min)
 Rscript validation/06_tables.R       # results/*.csv (1 min)
@@ -66,8 +67,10 @@ The columns `low` and `high` (alone or after the name of a measure) are 95% boot
 
 ## Prospective test
 
-The model is frozen at version 1.0 (`MODEL_VERSION` in `R/model.R`), and `forecasts/first.csv` and `forecasts/second.csv` keep dated forecasts of the live system since
-23 December 2026. At the end of the 2026/27 season they can be compared with the final standings.
+The model does not change during the season, and `forecasts/first.csv` and `forecasts/second.csv` keep dated forecasts of the live system since
+23 December 2026, with the version of the model (`MODEL_VERSION` in `R/model.R`). Version 1.1 (24 December 2026) only changed the weights of the
+Elo prior, which are now different in each division. They are used only before the third matchday, so versions 1.0 and 1.1 give the same
+forecasts for the rest of the 2026/27 season. At the end of the 2026/27 season they can be compared with the final standings.
 
 ## Data that are not redistributed
 

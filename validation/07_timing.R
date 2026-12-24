@@ -16,7 +16,5 @@ r <- map_dfr(names(DIVISIONS), function(d) {
   f <- tempfile(fileext = ".csv"); download.file(sprintf(FD_URL, "2627", FD_DIVISION[[d]]), f, mode = "wb", quiet = TRUE); m <- read_football_data(f)
   t <- sort(unique(c(m$home, m$away))); n <- length(t); m <- mutate(m, i = match(home, t), j = match(away, t)); ref <- max(m$date) + 1
   bind_rows(expand_grid(xi = XIS, penalty = c(0.001, 0.01, 0.1, 1)) |> mutate(model = "cross-entropy", seconds = map2_dbl(xi, penalty, ~ clock(function() fit_market(m, ref, n, .x, .y)))),
-            expand_grid(xi = XIS, penalty = c(0.0002, 0.002, 0.02, 0.2)) |> mutate(model = "squared error", seconds = map2_dbl(xi, penalty, ~ clock(function() fit_market_squared(m, ref, n, .x, .y)))),
-            expand_grid(xi = c(0, 0.005, 0.01, 0.015, 0.025, 0.04), penalty = c(0.1, 0.2, 0.3, 0.5, 1)) |>      # goals model: sigma
-              mutate(model = "goals", seconds = map2_dbl(xi, penalty, ~ clock(function() fit_goals(m, ref, n, .x, .y))))) |> mutate(division = d, matches = nrow(m), .before = 1) })
+            expand_grid(xi = XIS, penalty = c(0.0002, 0.002, 0.02, 0.2)) |> mutate(model = "squared error", seconds = map2_dbl(xi, penalty, ~ clock(function() fit_market_squared(m, ref, n, .x, .y))))) |> mutate(division = d, matches = nrow(m), .before = 1) })
 write_csv(r, "results/timing.csv")

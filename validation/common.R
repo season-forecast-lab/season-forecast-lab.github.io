@@ -17,6 +17,18 @@ is_reserve_team <- function(team) grepl(" B$", team)
 work_file <- function(name, division = NULL) file.path(WORK, paste0(c(name, division), collapse = "_") |> paste0(".rds"))
 divisions_arg <- function() { a <- commandArgs(TRUE); if (length(a)) a else names(DIVISIONS) }
 
+# Results of a downloaded file, with the old spellings of the names unified (Elo rating and goal-based model)
+RENAME <- c("Villareal" = "Villarreal", "Orense" = "Ourense")
+read_results <- function(div, s) {
+  if (div == "SP2" && s == "9596") return(NULL)          # this file is a copy of the first division
+  d <- suppressWarnings(suppressMessages(read_csv(file.path(DATA, sprintf("%s_%s.csv", div, s)), show_col_types = FALSE,
+                                                  col_types = cols(.default = "c"), name_repair = "minimal")))
+  d <- d[, !duplicated(names(d)) & names(d) != ""]
+  ren <- function(x) ifelse(x %in% names(RENAME), RENAME[x], x)
+  d |> filter(!is.na(HomeTeam), !is.na(FTHG), HomeTeam != "") |>
+    transmute(date = lubridate::dmy(Date), home = ren(HomeTeam), away = ren(AwayTeam), hg = as.integer(FTHG), ag = as.integer(FTAG), div = div, season = s)
+}
+
 # A cluster whose workers have loaded this file
 start_cluster <- function(n = CORES) {
   cl <- makeCluster(n)

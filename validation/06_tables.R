@@ -8,30 +8,28 @@ rps <- function(p1, px, o1, o12) ((p1 - o1)^2 + (p1 + px - o12)^2) / 2
 
 tables_of <- function(division) {
   out <- list(); txt <- list(); note <- function(key, value) txt[[length(txt) + 1]] <<- tibble(key = key, value = as.numeric(value))
-  z <- readRDS(work_file("matches", division)); g <- readRDS(work_file("grid", division)); e <- readRDS(work_file("elo", division))$pred
+  z <- readRDS(work_file("matches", division)); g <- readRDS(work_file("grid", division)); goals <- readRDS(work_file("goals", division))$later; e <- readRDS(work_file("elo", division))$pred
   fo <- readRDS(work_file("forecasts", division)); dr <- readRDS(work_file("drift", division)); div <- DIVISIONS[[division]]
   P <- z$matches; IX <- z$index; n <- z$n; NJ <- 2 * (n - 1)
-  task <- function(md, s, x = NULL, e = NULL) which(g$tasks$model == md & g$tasks$season == s & (md == "goals" | (g$tasks$xi %in% x & g$tasks$eta %in% e)))
-  w_elo <- function(J) ELO_W0 * exp(-ELO_KAPPA * J) * (J < ELO_J_MAX)
+  task <- function(md, s, x = NULL, e = NULL) which(g$tasks$model == md & g$tasks$season == s & g$tasks$xi %in% x & g$tasks$eta %in% e)
+  w_elo <- function(J) elo_weight(J, div$elo_weight)
 
   # ---------- Probabilities of the matches after block b: M market, G goals, E own Elo, C ClubElo (three seasons), D ClubElo (previous)
   later <- map_dfr(EVAL, function(s) {
-    m <- P[[s]]; ix <- IX[[s]]$later; M <- g$pred[[task("cross-entropy", s, XI, ETA)]]$later; G <- g$pred[[task("goals", s)]]$later
+    m <- P[[s]]; ix <- IX[[s]]$later; M <- g$pred[[task("cross-entropy", s, XI, ETA)]]$later; G <- goals[[s]]
     ce <- function(k, col) if (is.null(e[[k]])) NA_real_ else e[[k]][[s]]$later[, col]
     tibble(s = s, b = ix$b, J = ix$J, i = m$i[ix$row], j = m$j[ix$row], res = m$res[ix$row], M1 = M[, 1], Mx = M[, 2], G1 = G[, 1], Gx = G[, 2],
            E1 = ce("own", 1), Ex = ce("own", 2), C1 = ce("clubelo_all", 1), Cx = ce("clubelo_all", 2), D1 = ce("clubelo_previous", 1), Dx = ce("clubelo_previous", 2))
   }) |> mutate(o1 = res == "1", o12 = res != "2")
-  stopifnot(!anyNA(later$M1), !anyNA(later$E1))
+  stopifnot(!anyNA(later$M1), !anyNA(later$E1), !anyNA(later$G1))
   pool <- function(we, wg = 0, E1 = later$E1, Ex = later$Ex) {
-    wg <- ifelse(is.na(later$G1), 0, wg)
-    b1 <- wg * replace_na(later$G1, 0) + (1 - wg) * later$M1; bx <- wg * replace_na(later$Gx, 0) + (1 - wg) * later$Mx
+    b1 <- wg * later$G1 + (1 - wg) * later$M1; bx <- wg * later$Gx + (1 - wg) * later$Mx
     list(p1 = ifelse(we > 0, we * E1 + (1 - we) * b1, b1), px = ifelse(we > 0, we * Ex + (1 - we) * bx, bx))
   }
   w <- w_elo(later$J); lp <- function(a, c) exp((1 - w) * log(a) + w * log(c))
   u1 <- lp(later$M1, later$E1); ux <- lp(later$Mx, later$Ex); u2 <- lp(1 - later$M1 - later$Mx, 1 - later$E1 - later$Ex)
-  third <- function(x) ifelse(is.na(x), 1/3, x)
   arms <- list(final = pool(w), with_goals = pool(w, pmin(0.10 * later$J / NJ, 1)), market = list(p1 = later$M1, px = later$Mx),
-               elo = list(p1 = later$E1, px = later$Ex), goals = list(p1 = third(later$G1), px = third(later$Gx)),
+               elo = list(p1 = later$E1, px = later$Ex), goals = list(p1 = later$G1, px = later$Gx),
                log_pool = list(p1 = u1 / (u1 + ux + u2), px = ux / (u1 + ux + u2)), uniform = list(p1 = rep(1/3, nrow(later)), px = rep(1/3, nrow(later))))
   rps_arm <- map(arms, ~ rps(.x$p1, .x$px, later$o1, later$o12))
 
@@ -100,7 +98,7 @@ tables_of <- function(division) {
   out$hyperparameter_surface <- bind_rows(surface); out$rolling_selection <- bind_rows(rolling); out$selected_hyperparameters <- bind_rows(selected)
 
   # ---------- Other figures quoted in the text
-  co <- later |> mutate(st = stage(J)) |> group_by(st) |> summarise(cor = cor(M1, E1), dg = mean(abs(M1 - G1), na.rm = TRUE))
+  co <- later |> mutate(st = stage(J)) |> group_by(st) |> summarise(cor = cor(M1, E1), dg = mean(abs(M1 - G1)))
   walk(match(STAGES, co$st), function(q) { note(paste0("cor_market_elo_", co$st[q]), co$cor[q]); note(paste0("diff_market_goals_", co$st[q]), co$dg[q]) })
   # Elo during more matchdays: w0 exp(-kappa J) without cut, and with a floor, chosen with the previous seasons
   dJ <- later |> transmute(s, J, a = M1 - o1, b = M1 + Mx - o12, da = E1 - M1, db = E1 + Ex - M1 - Mx) |> group_by(s, J) |>

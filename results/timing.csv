@@ -47,36 +47,6 @@ first,172,0.12,2e-4,squared error,3.94
 first,172,0.12,0.002,squared error,3.57
 first,172,0.12,0.02,squared error,2.84
 first,172,0.12,0.2,squared error,1.99
-first,172,0,0.1,goals,0.14
-first,172,0,0.2,goals,0.36
-first,172,0,0.3,goals,0.27
-first,172,0,0.5,goals,0.39
-first,172,0,1,goals,0.4
-first,172,0.005,0.1,goals,0.21
-first,172,0.005,0.2,goals,0.29
-first,172,0.005,0.3,goals,0.4
-first,172,0.005,0.5,goals,0.34
-first,172,0.005,1,goals,0.44
-first,172,0.01,0.1,goals,0.27
-first,172,0.01,0.2,goals,0.33
-first,172,0.01,0.3,goals,0.36
-first,172,0.01,0.5,goals,0.39
-first,172,0.01,1,goals,0.37
-first,172,0.015,0.1,goals,0.17
-first,172,0.015,0.2,goals,0.26
-first,172,0.015,0.3,goals,0.2
-first,172,0.015,0.5,goals,0.33
-first,172,0.015,1,goals,0.41
-first,172,0.025,0.1,goals,0.22
-first,172,0.025,0.2,goals,0.3
-first,172,0.025,0.3,goals,0.39
-first,172,0.025,0.5,goals,0.46
-first,172,0.025,1,goals,0.45
-first,172,0.04,0.1,goals,0.3
-first,172,0.04,0.2,goals,0.37
-first,172,0.04,0.3,goals,0.33
-first,172,0.04,0.5,goals,0.2
-first,172,0.04,1,goals,0.45
 second,209,0,0.001,cross-entropy,2.27
 second,209,0,0.01,cross-entropy,2.25
 second,209,0,0.1,cross-entropy,2.39
@@ -125,33 +95,3 @@ second,209,0.12,2e-4,squared error,3.3
 second,209,0.12,0.002,squared error,4.27
 second,209,0.12,0.02,squared error,3.46
 second,209,0.12,0.2,squared error,2.28
-second,209,0,0.1,goals,0.26
-second,209,0,0.2,goals,0.2
-second,209,0,0.3,goals,0.31
-second,209,0,0.5,goals,0.39
-second,209,0,1,goals,0.42
-second,209,0.005,0.1,goals,0.22
-second,209,0.005,0.2,goals,0.25
-second,209,0.005,0.3,goals,0.31
-second,209,0.005,0.5,goals,0.35
-second,209,0.005,1,goals,0.36
-second,209,0.01,0.1,goals,0.19
-second,209,0.01,0.2,goals,0.25
-second,209,0.01,0.3,goals,0.22
-second,209,0.01,0.5,goals,0.3
-second,209,0.01,1,goals,0.25
-second,209,0.015,0.1,goals,0.2
-second,209,0.015,0.2,goals,0.28
-second,209,0.015,0.3,goals,0.3
-second,209,0.015,0.5,goals,0.27
-second,209,0.015,1,goals,0.28
-second,209,0.025,0.1,goals,0.25
-second,209,0.025,0.2,goals,0.26
-second,209,0.025,0.3,goals,0.26
-second,209,0.025,0.5,goals,0.27
-second,209,0.025,1,goals,0.28
-second,209,0.04,0.1,goals,0.3
-second,209,0.04,0.2,goals,0.32
-second,209,0.04,0.3,goals,0.42
-second,209,0.04,0.5,goals,0.41
-second,209,0.04,1,goals,0.41

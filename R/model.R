@@ -17,24 +17,24 @@ MAX_GOALS <- 10
 
 # --- Production settings ----------------------------------------------------------------------------------------------
 
-MODEL_VERSION <- "1.0"
+MODEL_VERSION <- "1.1"                      # 1.1 (24 December 2026): Elo weights of each division; no effect from matchday 3 on
 XI <- 0.04                                  # time decay per day of the odds of played matches
 ETA <- 0.01                                 # penalty on the squared strengths
-ELO_W0 <- 0.91; ELO_KAPPA <- 0.55           # weight of the Elo prior: W0 * exp(-KAPPA * J)
-ELO_J_MAX <- 3                              # ... while J < 3 matchdays played
+ELO_J_MAX <- 3                              # the Elo prior is used while J < 3 matchdays played (J_E in Eq. 5)
 N_SIM <- 10000                              # simulated seasons
 
 # Divisions: teams, zones (positions from-to, reserve teams skipped), relegated teams, reserve teams of 2026/27,
-# Elo-to-strength coefficients (mu, h, rho before the tanh transform, beta_a, beta_d, delta_a, delta_d) and calibration of
-# the intervals (drift = sigma_d per matchday; early = sigma_0 up to matchday `full`, decreasing to 0 at matchday `zero`)
+# Elo-to-strength coefficients (mu, h, rho before the tanh transform, beta_a, beta_d, delta_a, delta_d), weight of the
+# Elo prior, omega * exp(-kappa * J) after J matchdays (Eq. 5), and calibration of the intervals
+# (drift = sigma_d per matchday; early = sigma_0 up to matchday `full`, decreasing to 0 at matchday `zero`)
 DIVISIONS <- list(
   first = list(name = "LaLiga 1ªD", n_teams = 20, zones = list(title = c(1, 1), top4 = c(1, 4)), n_relegated = 3,
                reserves = character(), elo_coef = c(0.08643, 0.2804, -0.3231, 0.2620, 0.1525, 0, 0),
-               drift = 0, early = NULL),
+               elo_weight = c(omega = 0.94, kappa = 0.54), drift = 0, early = NULL),
   second = list(name = "LaLiga 2ªD", n_teams = 22, zones = list(promotion = c(1, 2), playoff = c(3, 6)), n_relegated = 4,
                 reserves = c("Celta B", "Sociedad B"),
                 elo_coef = c(0.02162, 0.3026, -0.3563, 0.2506, 0.2010, 0.01413, -0.1335),
-                drift = 0.037, early = c(sd = 0.15, full = 10, zero = 20))
+                elo_weight = c(omega = 0.63, kappa = 0.11), drift = 0.037, early = c(sd = 0.15, full = 10, zero = 20))
 )
 
 # --- Match model ------------------------------------------------------------------------------------------------------
@@ -125,21 +125,6 @@ fit_market <- function(m, ref_date, n, xi = XI, eta = ETA, p0 = NULL) {
   unpack(fit$par, n)
 }
 
-# The same model fitted to goals by weighted, penalised maximum likelihood. Not used in production: it does not improve
-# the forecasts (Section 6.1)
-fit_goals <- function(m, ref_date, n, xi = 0.015, sigma = 0.2, p0 = NULL) {
-  w <- exp(-xi * as.numeric(ref_date - m$date))
-  nll <- function(par) {
-    q <- unpack(par, n)
-    l <- goal_rates(q, m$i, m$j)
-    ll <- log(pmax(tau_dc(m$hg, m$ag, l$lh, l$la, q$rho), 1e-10)) +
-      dpois(m$hg, l$lh, log = TRUE) + dpois(m$ag, l$la, log = TRUE)
-    -sum(w * ll) + sum(q$a^2 + q$d^2) / (2 * sigma^2)
-  }
-  fit <- optim(if (is.null(p0)) start_values(n) else p0, nll, method = "BFGS", control = list(maxit = 500))
-  unpack(fit$par, n)
-}
-
 # Strengths given by the Elo ratings (`elo`: data frame team, elo), in the order of `teams`
 elo_strengths <- function(elo, teams, reserves, coef) {
   x <- (elo$elo[match(teams, elo$team)] - mean(elo$elo)) / 100
@@ -147,11 +132,12 @@ elo_strengths <- function(elo, teams, reserves, coef) {
   list(mu = coef[1], h = coef[2], rho = 0.2 * tanh(coef[3]), a = coef[4] * x + coef[6] * f, d = coef[5] * x + coef[7] * f)
 }
 
-elo_weight <- function(J, has_elo = TRUE) if (has_elo && J < ELO_J_MAX) ELO_W0 * exp(-ELO_KAPPA * J) else 0
+# Weight of the Elo model after J matchdays (vector). weights: omega and kappa, the element elo_weight of DIVISIONS
+elo_weight <- function(J, weights, has_elo = TRUE) if (has_elo) ifelse(J < ELO_J_MAX, weights[["omega"]] * exp(-weights[["kappa"]] * J), 0) else 0 * J
 
 # Probabilities of the pending matches: linear pool of the market model and the Elo model (q_elo = NULL: market only)
-combine <- function(pending, q_market, J, q_elo = NULL) {
-  w <- elo_weight(J, !is.null(q_elo))
+combine <- function(pending, q_market, J, q_elo = NULL, weights = NULL) {
+  w <- elo_weight(J, weights, !is.null(q_elo))
   p <- predict_matches(q_market, pending)[, c("p1", "px", "p2")]
   if (w > 0) p <- w * predict_matches(q_elo, pending)[, c("p1", "px", "p2")] + (1 - w) * p
   dplyr::bind_cols(dplyr::select(pending, home, away), p)
@@ -355,7 +341,7 @@ forecast_division <- function(played, division, upcoming = NULL, elo = NULL, n_s
   }
   q <- fit_market(dplyr::bind_rows(played, upcoming), max(played$date), length(teams))
   q_elo <- if (!is.null(elo) && J < ELO_J_MAX) elo_strengths(elo, teams, div$reserves, div$elo_coef)
-  probs <- combine(pending, q, J, q_elo)
+  probs <- combine(pending, q, J, q_elo, div$elo_weight)
   if (NROW(upcoming_probs))
     probs <- dplyr::bind_rows(dplyr::anti_join(probs, upcoming_probs, by = c("home", "away")), upcoming_probs)
   sim <- simulate_season(q, pending, standings(played), teams, div$reserves, n_sim, probs, played, div$zones,

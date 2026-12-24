@@ -9,16 +9,6 @@
 source("validation/common.R", encoding = "UTF-8")
 K_ELO <- 20; HOME_ELO <- 100; CE_SEASONS <- c("2324", "2425", "2526")
 
-RENAME <- c("Villareal" = "Villarreal", "Orense" = "Ourense")
-read_results <- function(div, s) {
-  if (div == "SP2" && s == "9596") return(NULL)          # this file is a copy of the first division
-  d <- suppressWarnings(suppressMessages(read_csv(file.path(DATA, sprintf("%s_%s.csv", div, s)), show_col_types = FALSE,
-                                                  col_types = cols(.default = "c"), name_repair = "minimal")))
-  d <- d[, !duplicated(names(d)) & names(d) != ""]
-  ren <- function(x) ifelse(x %in% names(RENAME), RENAME[x], x)
-  d |> filter(!is.na(HomeTeam), !is.na(FTHG), HomeTeam != "") |>
-    transmute(date = lubridate::dmy(Date), home = ren(HomeTeam), away = ren(AwayTeam), hg = as.integer(FTHG), ag = as.integer(FTAG), div = div, season = s)
-}
 goal_multiplier <- function(gd) ifelse(gd <= 1, 1, ifelse(gd == 2, 1.5, ifelse(gd == 3, 1.75, 1.75 + (gd - 3) / 8)))
 
 # Ratings of the teams of a division just before each requested date (requests: season, div, date)

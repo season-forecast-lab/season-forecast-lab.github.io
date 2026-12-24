@@ -1,7 +1,7 @@
 # Forecasts of the final points, with their intervals and zone probabilities, before every block of 2006/07-2025/26 (evaluated from
 # 2008/09).   Writes work/drift_<division>.rds, work/forecasts_<division>.rds and results/validation_<division>.csv
 #   Drift     sigma_d for each season, measured in the previous seasons (Section 4.6)
-#   Fixed     production settings: xi = 0.04, eta = 0.01, Elo weight 0.91 exp(-0.55 J) for J < 3
+#   Fixed     production settings: xi = 0.04, eta = 0.01, Elo weight omega exp(-kappa J) of each division for J < 3
 #   Rolling   every parameter chosen with the previous seasons only: xi, eta and the Elo weights by the ranked probability score
 #             of the later matches; sigma_d; and the rule for sigma_0 (or no strength change) by the interval score of
 #             the intervals issued in the previous seasons
@@ -55,7 +55,7 @@ for (division in divisions_arg()) {
     r |> slice_min(rps, n = 1, with_ties = FALSE) |> transmute(s = s, xi = cfg$xi[c], eta = cfg$eta[c], w0, kappa, c)
   }
   rolling <- map_dfr(SIM, choose)
-  fixed <- tibble(s = SIM, xi = XI, eta = ETA, w0 = ELO_W0, kappa = ELO_KAPPA, c = which(cfg$xi == XI & cfg$eta == ETA))
+  fixed <- tibble(s = SIM, xi = XI, eta = ETA, w0 = div$elo_weight[["omega"]], kappa = div$elo_weight[["kappa"]], c = which(cfg$xi == XI & cfg$eta == ETA))
   clock("selection")
 
   # ---------- Forecasts and simulations. Block b uses its published odds; later blocks, the market model and the Elo
