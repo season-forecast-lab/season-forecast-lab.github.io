@@ -1,11 +1,11 @@
 # Season forecasts for Spanish football from betting odds
 
-Code and derived results of the paper *Real-time forecasting of final standings in Spanish football's first and second divisions*,
+Code and derived results of the paper *Daily forecasting of final standings in Spanish football's first and second divisions*,
 and the page with the live forecasts of the 2026/27 season.
 
 For each team of the first (LaLiga 1ªD) and second (LaLiga 2ªD) divisions the system gives the expected final points, a 90% prediction
 interval, the range of final positions and the probability of finishing in each zone (title, top 4, promotion, play-off, relegation). The
-live system recalculates it after every match and when the odds change; the page of this repository shows the forecast of each morning.
+forecast is updated every morning, once the results and odds have been updated, and shown on the page of this repository.
 
 ## Contents
 

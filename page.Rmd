@@ -25,7 +25,7 @@ st <- function(d) status[status$division == d, ]
 total <- function(d) with(DIVISIONS[[d]], n_teams * (n_teams - 1))
 # Address of the paper: when it is available, the title becomes a link
 PAPER_URL <- ""
-paper <- "*Real-time forecasting of final standings in Spanish football's first and second divisions*"
+paper <- "*Daily forecasting of final standings in Spanish football's first and second divisions*"
 if (nzchar(PAPER_URL)) paper <- sprintf("[%s](%s)", paper, PAPER_URL)
 n_first <- DIVISIONS$first$n_teams; n_second <- DIVISIONS$second$n_teams
 ```
