@@ -71,6 +71,10 @@ The model is frozen at version 1.0 (`MODEL_VERSION` in `R/model.R`), and `foreca
 
 ## Data that are not redistributed
 
-- Results and average odds: [football-data.co.uk](https://www.football-data.co.uk). The scripts download them.
+- Historical results and average odds: [football-data.co.uk](https://www.football-data.co.uk). The scripts download them. Its [fair data usage
+  policy](https://football-data.co.uk/contact.php) allows academic research, with at most two automated downloads per week, so please do not run
+  `run_forecast.R` on a more frequent schedule. The live system follows the same limit.
 - Elo ratings: [clubelo.com](http://clubelo.com). Needed only before the third matchday, and for the comparison of Section 6.1.
-- The live results and the live odds of the individual bookmakers used by the live system.
+- The live odds of the individual bookmakers used by the live system.
+
+The only match data in this repository are the results of the 2026/27 season (`data/live/matches_*.csv`), which are needed to draw the page.
