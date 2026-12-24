@@ -1,6 +1,4 @@
 division,key,value
-first,points_per_match_k_min,10
-first,points_per_match_k_max,15
 first,error_half_season,4.4078774540076955
 first,blocks,740
 first,cor_market_elo_0,0.5901743897639083
@@ -27,8 +25,6 @@ first,pool_published_odds_weight,0
 first,pool_published_odds_dif_rps,1.3144460493518615e-5
 first,drift_r2,0.9432489319142514
 first,error_with_all_odds,5.2170338554799525
-second,points_per_match_k_min,30
-second,points_per_match_k_max,60
 second,error_half_season,4.918460618871712
 second,blocks,802
 second,cor_market_elo_0,0.5083944253758785

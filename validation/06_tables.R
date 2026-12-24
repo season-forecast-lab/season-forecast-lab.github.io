@@ -43,11 +43,6 @@ tables_of <- function(division) {
   gg <- c(match(paste(later$s, later$b, later$i), key), match(paste(later$s, later$b, later$j), key), seq_len(nrow(B)))
   error <- function(p1, px) abs(B$known + as.numeric(rowsum(c(3 * p1 + px, 3 * (1 - p1 - px) + px, numeric(nrow(B))), gg)) - B$final)
   err <- map(arms, ~ error(.x$p1, .x$px)); err$uniform <- abs(B$current + 4 / 3 * (NJ - B$played) - B$final)
-  # Points per match, shrunk towards the league mean mu: (points + k mu) / (played + k); mu and k from the previous seasons
-  KS <- c(0, 1, 2, 4, 6, 8, 10, 12, 15, 20, 25, 30, 40, 60); ppm <- function(x, k, mu) x$current + (x$current + k * mu) / pmax(x$played + k, 1e-9) * (NJ - x$played)
-  sel <- map_dfr(EVAL, function(s) { a <- base[base$s < s, ]; mu <- mean(a$final) / NJ; tibble(s = s, mu = mu, k = KS[which.min(map_dbl(KS, ~ mean(abs(ppm(a, .x, mu) - a$final))))]) })
-  v <- sel[match(B$s, sel$s), ]; err$points_per_match <- abs(ppm(B, v$k, v$mu) - B$final)
-  note("points_per_match_k_min", min(sel$k)); note("points_per_match_k_max", max(sel$k))
   note("error_half_season", mean(err$final[abs(NJ - B$J - NJ / 2) <= 1])); note("blocks", n_distinct(paste(B$s, B$b)))
 
   by_stage <- function(x, J, name) tibble(stage = c(stage(J), rep("Total", length(x))), x = c(x, x)) |> group_by(stage) |> summarise("{name}" := mean(x), .groups = "drop")
@@ -57,7 +52,7 @@ tables_of <- function(division) {
     left_join(imap_dfr(rps_arm, ~ mutate(by_stage(.x, later$J, "rps"), forecast = .y)), by = c("forecast", "stage")) |> relocate(forecast)
   out$error_curve <- imap_dfr(err, ~ tibble(forecast = .y, to_go = round(NJ - B$J), x = .x)) |> group_by(forecast, to_go) |> summarise(error = mean(x), .groups = "drop")
   pairs <- list("Final - market only (value of Elo)" = c("final", "market"), "Final + goals model - final (value of goals)" = c("with_goals", "final"),
-                "Logarithmic - linear pooling" = c("log_pool", "final"), "Final - uniform (1/3)" = c("final", "uniform"), "Final - points per match" = c("final", "points_per_match"))
+                "Logarithmic - linear pooling" = c("log_pool", "final"), "Final - uniform (1/3)" = c("final", "uniform"))
   out$ablation <- imap_dfr(pairs, function(p, nm) { d <- err[[p[1]]] - err[[p[2]]]
     bind_rows(map_dfr(c("0", "1-2", "3-4"), ~ mutate(bootstrap_seasons(B$s[st == .x], d[st == .x]), stage = .x)), mutate(bootstrap_seasons(B$s, d), stage = "Total")) |> mutate(comparison = nm, .before = 1) })
 
