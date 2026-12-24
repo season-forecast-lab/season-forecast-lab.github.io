@@ -1,0 +1,79 @@
+---
+title: "Expected final standings of LaLiga 2026/27"
+pagetitle: "Expected final standings of LaLiga 2026/27"
+lang: en
+output:
+  html_document:
+    toc: false
+    theme: null
+    highlight: null
+    mathjax: null
+    css: style.css
+    fig_retina: 1
+---
+
+```{r setup, include = FALSE}
+# Page with the latest forecast, drawn from data/live/ (see README.md). Rscript make_page.R
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, dpi = DPI, fig.width = WIDTH, out.width = "100%")
+suppressPackageStartupMessages({ library(dplyr); library(readr) })
+live <- function(f) read_csv(file.path("data/live", f), show_col_types = FALSE)
+status <- live("status.csv")
+divisions <- c("first", "second")
+fc <- lapply(setNames(nm = divisions), function(d) live(paste0("forecast_", d, ".csv")))
+mt <- lapply(setNames(nm = divisions), function(d) live(paste0("matches_", d, ".csv")))
+st <- function(d) status[status$division == d, ]
+total <- function(d) with(DIVISIONS[[d]], n_teams * (n_teams - 1))
+# Address of the paper: when it is available, the title becomes a link
+PAPER_URL <- ""
+paper <- "*Real-time forecasting of final standings in Spanish football's first and second divisions*"
+if (nzchar(PAPER_URL)) paper <- sprintf("[%s](%s)", paper, PAPER_URL)
+n_first <- DIVISIONS$first$n_teams; n_second <- DIVISIONS$second$n_teams
+```
+
+::: {.lead}
+Forecast of the final tables of the first (`r DIVISIONS$first$name`) and second (`r DIVISIONS$second$name`) divisions of Spanish
+football, computed from betting odds. This page is updated every morning. The method and its validation are described in the paper
+`r paper`.
+:::
+
+::: {.status}
+Updated `r english_time(max(st("first")$updated_utc, st("second")$updated_utc))` (Spanish time), after
+`r nrow(mt$first)` of `r total("first")` matches in `r DIVISIONS$first$name` and `r nrow(mt$second)` of `r total("second")` in
+`r DIVISIONS$second$name`.
+:::
+
+::: {.grid}
+
+::: {.cell}
+```{r points-first, fig.height = points_height(n_first), fig.alt = "Current points, expected final points and 90% prediction interval of each first-division team"}
+points_chart(fc$first, mt$first, "first")
+```
+:::
+
+::: {.cell}
+```{r points-second, fig.height = points_height(n_second), fig.alt = "Current points, expected final points and 90% prediction interval of each second-division team"}
+points_chart(fc$second, mt$second, "second")
+```
+:::
+
+::: {.cell}
+`r forecast_table(fc$first, "first")`
+:::
+
+::: {.cell}
+`r forecast_table(fc$second, "second")`
+:::
+
+::: {.cell}
+```{r results-first, fig.height = results_height(n_first), fig.alt = "Latest results of each first-division team by matchday"}
+results_chart(fc$first, mt$first, "first")
+```
+:::
+
+::: {.cell}
+```{r results-second, fig.height = results_height(n_second), fig.alt = "Latest results of each second-division team by matchday"}
+results_chart(fc$second, mt$second, "second")
+```
+:::
+
+:::

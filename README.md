@@ -1,0 +1,75 @@
+# Season forecasts for Spanish football from betting odds
+
+Code and derived results of the paper *Real-time forecasting of final standings in Spanish football's first and second divisions*,
+and the page with the live forecasts of the 2026/27 season.
+
+For each team of the first (LaLiga 1ªD) and second (LaLiga 2ªD) divisions the system gives the expected final points, a 90% prediction
+interval, the range of final positions and the probability of finishing in each zone (title, top 4, promotion, play-off, relegation). The
+live system recalculates it after every match and when the odds change; the page of this repository shows the forecast of each morning.
+
+## Contents
+
+| Path | Contents |
+|---|---|
+| `R/model.R` | The model: estimation from odds, Elo prior, combination, exact expected points, simulation, tie-breaks, calibration |
+| `R/data.R` | Reading of the data sources |
+| `R/matchdays.R`, `R/charts.R` | Matchday of each match, charts and table of the page |
+| `run_forecast.R` | Forecast of the current season from public files only |
+| `make_page.R`, `page.Rmd` | Page with the forecasts (`site/index.html`) |
+| `data/live/` | Latest forecast, sent by the live system |
+| `forecasts/` | Dated forecasts of the live system since 23 December 2026 |
+| `validation/` | Validation with the seasons 2005/06-2025/26 |
+| `results/` | Derived results behind the tables and figures of the paper |
+
+## How to run it
+
+R 4.4 or later, with the packages `tidyverse`, `ggtext` and `rmarkdown` (and pandoc, included in RStudio). From the root of the repository:
+
+```
+Rscript run_forecast.R      # forecast of the current season (one minute)
+Rscript make_page.R         # draws the page: site/index.html
+```
+
+`run_forecast.R` uses only the files of football-data.co.uk. The live system runs the same model with the results of the last
+hours and the odds of the next round from several bookmakers, so that its figures differ slightly.
+
+## Validation
+
+```
+Rscript validation/01_data.R         # downloads and prepares the data (a few minutes)
+Rscript validation/02_elo.R          # Elo rating and its model (1 min)
+Rscript validation/03_grid.R         # market model with every value of the hyperparameters (15 min)
+Rscript validation/04_forecasts.R    # forecasts of final points and intervals before every round (20 min)
+Rscript validation/05_dynamic.R      # dynamic model (5 min)
+Rscript validation/06_tables.R       # results/*.csv (1 min)
+```
+
+Times with 12 cores; the variable `CORES` sets their number. `validation/check_fast.R` checks that the fast functions used in the validation
+agree with the ones of the live system, and `validation/07_timing.R` measures the time of each fit.
+
+| Paper | File in `results/` |
+|---|---|
+| Section 3 (matches) | `dataset.csv` |
+| Section 4.6 (drift of the strengths) | `drift.csv`, `drift_by_lag.csv` |
+| Table 1 and Figure 1 | `accuracy_by_stage.csv`, `error_curve.csv` |
+| Table 2 | `ablation.csv` |
+| Section 6.1 (ClubElo) | `clubelo.csv` |
+| Figure 2 | `hyperparameter_surface.csv` |
+| Table 3 | `rolling_selection.csv`, `selected_hyperparameters.csv` |
+| Table 4 and Figure 3 | `intervals.csv`, `interval_rules.csv` |
+| Figure 4 | `reliability.csv`, `zone_skill.csv` |
+| Table 5 | `dynamic.csv`, `dynamic_differences.csv` |
+| Section 6.5 (computing time) | `timing.csv` |
+| Other figures quoted in the text | `text_figures.csv` |
+| Forecast of each team before each round, 2008/09-2025/26 | `validation_first.csv`, `validation_second.csv` |
+
+## Prospective test
+
+The model is frozen at version 1.0 (`MODEL_VERSION` in `R/model.R`), and `forecasts/first.csv` and `forecasts/second.csv` keep dated forecasts of the live system since
+23 December 2026. At the end of the 2026/27 season they can be compared with the final standings.
+
+## Data that are not redistributed
+
+- Results and average odds: [football-data.co.uk](https://www.football-data.co.uk). The scripts download them.
+- Elo ratings: [clubelo.com](http://clubelo.com). Needed only before the third matchday, and for the comparison of Section 6.1.
+- The live results and the live odds of the individual bookmakers used by the live system.

@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0 auto; max-width: 1100px; padding: 0 15px 30px; background: #fff; color: #333; font-size: 16px; line-height: 1.5;
+       font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+h1.title { font-size: 26px; line-height: 1.2; margin: 14px 0 8px; }
+p { margin: 0 0 10px; }
+a { color: #1F6FB2; }
+img { display: block; max-width: 100%; height: auto; }
+.lead p { max-width: 720px; margin-bottom: 6px; }
+.status p, .note { font-size: 14px; color: #595959; }
+/* Two columns (first and second division) on a wide screen, one on a phone */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 26px 36px; margin-top: 14px; }
+.cell { min-width: 0; max-width: 530px; width: 100%; margin: 0 auto; }
+.cell p { margin: 0; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+caption { text-align: left; font-weight: bold; font-size: 18px; color: #1A1A1A; padding: 0 0 6px; border-bottom: 2px solid #1F6FB2; }
+th, td { padding: 6px 3px; text-align: center; border-bottom: 1px solid #ddd; }
+thead th { font-size: 13px; line-height: 1.25; vertical-align: bottom; }
+th:first-child { text-align: left; }
+.forecast tbody th { font-weight: normal; font-size: 15px; white-space: nowrap; }
+@media (max-width: 480px) { .forecast thead th { font-size: 12px; } .forecast td { font-size: 15px; } .forecast tbody th { font-size: 14px; } th, td { padding: 6px 2px; } }
+.forecast td { font-size: 16px; white-space: nowrap; }
+.reserve { background: #EBEBEB; }
+.note { margin: 6px 0 0; }
