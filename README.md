@@ -67,10 +67,12 @@ The columns `low` and `high` (alone or after the name of a measure) are 95% boot
 
 ## Prospective test
 
-The model does not change during the season, and `forecasts/first.csv` and `forecasts/second.csv` keep dated forecasts of the live system since
-23 December 2026, with the version of the model (`MODEL_VERSION` in `R/model.R`). Version 1.1 (24 December 2026) only changed the weights of the
-Elo prior, which are now different in each division. They are used only before the third matchday, so versions 1.0 and 1.1 give the same
-forecasts for the rest of the 2026/27 season. At the end of the 2026/27 season they can be compared with the final standings.
+`forecasts/first.csv` and `forecasts/second.csv` keep dated forecasts of the live system since 23 December 2026, with the version of the model
+(`MODEL_VERSION` in `R/model.R`), so any change of the model during the season is visible. Version 1.1 (24 December 2026) only changed the
+weights of the Elo prior, which are now different in each division. They are used only before the third matchday, so versions 1.0 and 1.1 give
+the same forecasts for the rest of the 2026/27 season. Version 1.2 (24 December 2026) counts the age of the played matches up to the next
+round, as the validation does, and not up to the last match played. The expected points change by about 0.2 at most during the Christmas break and
+less in a normal week. At the end of the 2026/27 season the forecasts can be compared with the final standings.
 
 ## Data that are not redistributed
 

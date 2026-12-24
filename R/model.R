@@ -17,7 +17,8 @@ MAX_GOALS <- 10
 
 # --- Production settings ----------------------------------------------------------------------------------------------
 
-MODEL_VERSION <- "1.1"                      # 1.1 (24 December 2026): Elo weights of each division; no effect from matchday 3 on
+MODEL_VERSION <- "1.2"                      # 1.1 (24 December 2026): Elo weights of each division; no effect from matchday 3 on
+                                            # 1.2 (24 December 2026): age of the played matches counted up to the next round
 XI <- 0.04                                  # time decay per day of the odds of played matches
 ETA <- 0.01                                 # penalty on the squared strengths
 ELO_J_MAX <- 3                              # the Elo prior is used while J < 3 matchdays played (J_E in Eq. 5)
@@ -339,7 +340,9 @@ forecast_division <- function(played, division, upcoming = NULL, elo = NULL, n_s
       upcoming_probs <- dplyr::tibble(home = upcoming$home, away = upcoming$away, p1 = p[, 1], px = p[, 2], p2 = p[, 3])
     }
   }
-  q <- fit_market(dplyr::bind_rows(played, upcoming), max(played$date), length(teams))
+  # The age of the played matches is counted up to the first day with upcoming odds, as in the validation
+  ref_date <- if (NROW(upcoming)) max(played$date, min(upcoming$date)) else max(played$date)
+  q <- fit_market(dplyr::bind_rows(played, upcoming), ref_date, length(teams))
   q_elo <- if (!is.null(elo) && J < ELO_J_MAX) elo_strengths(elo, teams, div$reserves, div$elo_coef)
   probs <- combine(pending, q, J, q_elo, div$elo_weight)
   if (NROW(upcoming_probs))
