@@ -3,7 +3,8 @@
 # results since 1993/94 with rules fixed in advance (World Football Elo Ratings): K = 20, home advantage of 100 points and
 # goal-difference multiplier. All the teams start at 1500; a team promoted from the third tier starts with the mean rating of the
 # teams that were relegated to it at the end of the previous season.
-# The coefficients that turn the ratings into strengths are fitted, for each season, to the odds of the previous seasons.
+# The coefficients that turn the ratings into strengths are fitted before every block to the odds of the season in progress and of the
+# previous one, with the time decay of the *Market* model (XI). The longer memory XI_START of the first matchdays is not needed here.
 source("validation/common.R", encoding = "UTF-8")
 K_ELO <- 20; HOME_ELO <- 100
 
@@ -36,20 +37,19 @@ run_elo <- function(results, requests) {
   snaps
 }
 
-# Coefficients (mu, h, p3, beta_a, beta_d, delta_a, delta_d): cross-entropy without weights or penalty. xh, xa: centred ratings
-# of the two teams, in hundreds; fh, fa: reserve teams
-START <- c(log(1.1), 0.2, 0, 0, 0, 0, 0)
-fit_elo <- function(d, th0 = START) {
-  d <- d[!is.na(d$odds_1), ]; ou <- !is.na(d$su); over <- ifelse(ou, 1 - d$su, 0); under <- ifelse(ou, d$su, 0); last <- NULL
+# Coefficients (mu, h, p3, beta_a, beta_d): cross-entropy with weights w and without penalty. xh, xa: centred ratings of the two
+# teams, in hundreds
+START <- c(log(1.1), 0.2, 0, 0, 0)
+fit_elo <- function(d, w, th0 = START) {
+  ou <- !is.na(d$su); over <- ifelse(ou, 1 - d$su, 0); under <- ifelse(ou, d$su, 0); last <- NULL
   ev <- function(th) {
     if (!is.null(last) && identical(last$p, th)) return(last)
-    tr <- tanh(th[3]); lh <- exp(th[1] + th[2] + th[4] * d$xh + th[6] * d$fh - th[5] * d$xa - th[7] * d$fa)
-    la <- exp(th[1] + th[4] * d$xa + th[6] * d$fa - th[5] * d$xh - th[7] * d$fh); q <- probs_fast(lh, la, 0.2 * tr, deriv = TRUE)
-    u1 <- d$s1 / q$p1; ux <- d$sx / q$px; u2 <- d$s2 / q$p2; uu <- under / q$pu - over / (1 - q$pu)
+    tr <- tanh(th[3]); lh <- exp(th[1] + th[2] + th[4] * d$xh - th[5] * d$xa); la <- exp(th[1] + th[4] * d$xa - th[5] * d$xh)
+    q <- probs_fast(lh, la, 0.2 * tr, deriv = TRUE)
+    u1 <- w * d$s1 / q$p1; ux <- w * d$sx / q$px; u2 <- w * d$s2 / q$p2; uu <- w * (under / q$pu - over / (1 - q$pu))
     gh <- u1 * q$d1h + ux * q$dxh + u2 * q$d2h + uu * q$duh; ga <- u1 * q$d1a + ux * q$dxa + u2 * q$d2a + uu * q$dua
-    last <<- list(p = th, f = -sum(d$s1 * log(q$p1) + d$sx * log(q$px) + d$s2 * log(q$p2) + under * log(q$pu) + over * log(1 - q$pu)),
-      g = -c(sum(gh + ga), sum(gh), sum(q$K * (u1 - 2 * ux + u2)) * 0.2 * (1 - tr^2), sum(gh * d$xh + ga * d$xa), -sum(gh * d$xa + ga * d$xh),
-             sum(gh * d$fh + ga * d$fa), -sum(gh * d$fa + ga * d$fh)))
+    last <<- list(p = th, f = -sum(w * (d$s1 * log(q$p1) + d$sx * log(q$px) + d$s2 * log(q$p2) + under * log(q$pu) + over * log(1 - q$pu))),
+      g = -c(sum(gh + ga), sum(gh), sum(q$K * (u1 - 2 * ux + u2)) * 0.2 * (1 - tr^2), sum(gh * d$xh + ga * d$xa), -sum(gh * d$xa + ga * d$xh)))
     last
   }
   suppressWarnings(optim(th0, function(p) ev(p)$f, function(p) ev(p)$g, method = "BFGS", control = list(maxit = 1000, reltol = 1e-12)))$par
@@ -64,27 +64,26 @@ for (division in divisions_arg()) {
   centred <- function(rating_at) imap(matches, function(m, s) {
     bl <- sort(unique(m$block))
     set_names(map(bl, function(b) { R <- rating_at(s, teams[[s]], min(m$date[m$block == b])); if (anyNA(R)) NULL else (R - mean(R)) / 100 }), bl) })
-  rows <- function(xs, seasons) map_dfr(seasons, function(s) {
-    m <- matches[[s]]; f <- is_reserve_team(teams[[s]])
-    m |> filter(map_lgl(as.character(block), ~ !is.null(xs[[s]][[.x]]))) |>
-      mutate(season = s, xh = map2_dbl(block, i, ~ xs[[s]][[as.character(.x)]][.y]), xa = map2_dbl(block, j, ~ xs[[s]][[as.character(.x)]][.y]),
-             fh = f[i], fa = f[j]) })
-  predictions <- function(s, xs, th) {
-    m <- matches[[s]]; f <- is_reserve_team(teams[[s]]); bl <- sort(unique(m$block))
-    one <- function(b, k) {
-      x <- xs[[s]][[as.character(b)]]
-      if (is.null(x) || is.null(th) || !length(k)) return(matrix(NA_real_, length(k), 2))
-      q <- list(mu = th[1], h = th[2], rho = 0.2 * tanh(th[3]), a = th[4] * x + th[6] * f, d = th[5] * x + th[7] * f)
-      p <- predict_matches(q, m[k, ]); cbind(p$p1, p$px)
+  snaps <- run_elo(results, starts); xs <- centred(function(s, t, date) snaps[[paste(s, div, date, sep = "|")]][t])
+  # Matches with odds; each one with the ratings of the two teams before its block
+  odds <- map_dfr(SEASONS, function(s) {
+    m <- filter(matches[[s]], !is.na(s1))
+    mutate(m, season = s, xh = map2_dbl(block, i, ~ xs[[s]][[as.character(.x)]][.y]), xa = map2_dbl(block, j, ~ xs[[s]][[as.character(.x)]][.y])) })
+  # Fits of a season, and probabilities (home win, draw) of the matches after each block and of the block itself
+  forecasts <- function(s) {
+    m <- matches[[s]]; bl <- sort(unique(m$block)); before <- odds[odds$season == SEASONS[match(s, SEASONS) - 1], ]; now <- odds[odds$season == s, ]
+    now_1x2 <- mutate(now, su = NA); later <- own <- coef <- list(); th <- START                       # the live odds of the next round include 1-X-2 only
+    for (b in bl) {
+      ref <- min(m$date[m$block == b]); d <- rbind(before, now[now$block < b, ], now_1x2[now_1x2$block == b, ])
+      th[3] <- max(-0.5, min(0.5, th[3]))                                                              # rho may be saturated, where its gradient vanishes
+      th <- fit_elo(d, exp(-XI * pmax(0, as.numeric(ref - d$date))), th); x <- xs[[s]][[as.character(b)]]
+      q <- list(mu = th[1], h = th[2], rho = 0.2 * tanh(th[3]), a = th[4] * x, d = th[5] * x)
+      pr <- function(k) { if (!length(k)) return(matrix(NA_real_, 0, 2)); p <- predict_matches(q, m[k, ]); cbind(p$p1, p$px) }
+      later[[b]] <- pr(which(m$block > b)); own[[b]] <- pr(which(m$block == b)); coef[[b]] <- c(b, th)
     }
-    list(later = do.call(rbind, map(bl, ~ one(.x, which(m$block > .x)))), own = do.call(rbind, map(bl, ~ one(.x, which(m$block == .x)))))
+    list(later = do.call(rbind, later), own = do.call(rbind, own), coef = do.call(rbind, coef))
   }
-  snaps <- run_elo(results, starts)
-  xs <- centred(function(s, t, date) snaps[[paste(s, div, date, sep = "|")]][t]); fr <- rows(xs, SEASONS)
-  th <- list(); last <- START                                # each fit starts from the solution of the previous season
-  for (s in SEASONS) th[s] <- list(if (s == SEASONS[1]) NULL else (last <- fit_elo(fr[fr$season < s, ], last)))
-  pred <- list(own = map(set_names(SEASONS), ~ predictions(.x, xs, th[[.x]])))
-
-  saveRDS(list(pred = pred, coef = th), work_file("elo", division))
+  f <- map(set_names(SEASONS[-1]), forecasts)                                                          # the first season has no previous odds
+  saveRDS(list(pred = list(own = map(f, ~ .x[c("later", "own")])), coef = map(f, "coef")), work_file("elo", division))
   message(DIVISIONS[[division]]$name, ": Elo model ready")
 }
