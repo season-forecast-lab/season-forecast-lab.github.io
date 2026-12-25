@@ -7,6 +7,7 @@
 # previous one, with the time decay of the *Market* model (XI). The longer memory XI_START of the first matchdays is not needed here.
 source("validation/common.R", encoding = "UTF-8")
 K_ELO <- 20; HOME_ELO <- 100
+NO_SECOND <- c("9394", "9495", "9596")   # the second-division files of the source for these seasons repeat those of the first division
 
 goal_multiplier <- function(gd) ifelse(gd <= 1, 1, ifelse(gd == 2, 1.5, ifelse(gd == 3, 1.75, 1.75 + (gd - 3) / 8)))
 
@@ -55,7 +56,7 @@ fit_elo <- function(d, w, th0 = START) {
   suppressWarnings(optim(th0, function(p) ev(p)$f, function(p) ev(p)$g, method = "BFGS", control = list(maxit = 1000, reltol = 1e-12)))$par
 }
 
-results <- map_dfr(c(OLD_SEASONS, SEASONS), function(s) bind_rows(read_results("SP1", s), read_results("SP2", s)))
+results <- map_dfr(c(OLD_SEASONS, SEASONS), function(s) bind_rows(read_results("SP1", s), if (!s %in% NO_SECOND) read_results("SP2", s)))
 for (division in divisions_arg()) {
   z <- readRDS(work_file("matches", division)); matches <- z$matches; div <- FD_DIVISION[[division]]
   teams <- map(matches, ~ sort(unique(c(.x$home, .x$away))))

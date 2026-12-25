@@ -1,5 +1,4 @@
 division,criterion,xi,eta,rps
-first,goals,NA,NA,0.21442230163106327
 first,cross-entropy,0,0.001,0.19760819137636187
 first,cross-entropy,0,0.01,0.19760492188435172
 first,cross-entropy,0,0.1,0.1975975238972971
@@ -76,7 +75,6 @@ first,start (xi_0),0.04,0.001,0.198968111564885
 first,start (xi_0),0.04,0.01,0.19899592941366664
 first,start (xi_0),0.04,0.1,0.20054465749010691
 first,start (xi_0),0.04,1,0.20837630892415762
-second,goals,NA,NA,0.21778758289385988
 second,cross-entropy,0,0.001,0.2128643877435222
 second,cross-entropy,0,0.01,0.2128618624840644
 second,cross-entropy,0,0.1,0.21285463832300186

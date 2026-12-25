@@ -86,14 +86,14 @@ tables_of <- function(division) {
   ev <- bind_rows(mutate(chosen, calibration = "chosen with previous seasons"), mutate(prod, calibration = "production"), mutate(filter(d, variant == "none", season %in% EVAL), calibration = "none"))
   ev <- bind_rows(ev, mutate(ev, stage = "Total"))
   # 95% bootstrap intervals over seasons, and differences with respect to the simulations without strength changes
-  by_season <- ev |> group_by(calibration, stage, season) |> summarise(coverage = mean(inside), interval_score = mean(is), brier = mean(brier), .groups = "drop")
-  ci <- function(x) { b <- bootstrap_seasons(seq_along(x), x); c(b$low, b$high) }
+  by_season <- ev |> group_by(calibration, stage, season) |> summarise(coverage = mean(inside), interval_score = mean(is), brier = mean(brier), size = n(), .groups = "drop")
+  ci <- function(x, size) { b <- bootstrap_seasons(seq_along(x), x, size); c(b$low, b$high) }
   out$intervals <- ev |> group_by(calibration, stage) |> summarise(coverage = mean(inside), interval_score = mean(is), brier = mean(brier), .groups = "drop") |>
-    left_join(by_season |> group_by(calibration, stage) |> summarise(coverage_low = ci(coverage)[1], coverage_high = ci(coverage)[2],
-                                                                     interval_score_low = ci(interval_score)[1], interval_score_high = ci(interval_score)[2], .groups = "drop"), by = c("calibration", "stage"))
+    left_join(by_season |> group_by(calibration, stage) |> summarise(coverage_low = ci(coverage, size)[1], coverage_high = ci(coverage, size)[2],
+                                                                     interval_score_low = ci(interval_score, size)[1], interval_score_high = ci(interval_score, size)[2], .groups = "drop"), by = c("calibration", "stage"))
   out$interval_differences <- expand_grid(calibration = c("production", "chosen with previous seasons"), measure = c("coverage", "interval_score", "brier"), stage = unique(by_season$stage)) |>
     pmap_dfr(function(calibration, measure, stage) { x <- by_season[by_season$stage == stage, ]; a <- x[x$calibration == calibration, ]; b <- x[x$calibration == "none", ]
-      stopifnot(all(a$season == b$season)); mutate(bootstrap_seasons(a$season, a[[measure]] - b[[measure]]), calibration = calibration, measure = measure, stage = stage, .before = 1) })
+      stopifnot(all(a$season == b$season), all(a$size == b$size)); mutate(bootstrap_seasons(a$season, a[[measure]] - b[[measure]], a$size), calibration = calibration, measure = measure, stage = stage, .before = 1) })
   out$interval_rules <- distinct(chosen, season, rule)
   out$drift <- tibble(season = names(dr$drift), drift = unname(dr$drift), drift_all = dr$drift_all)
   out$drift_by_lag <- dr$pairs |> group_by(lag) |> summarise(variance = mean(v), n = n())

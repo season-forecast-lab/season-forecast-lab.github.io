@@ -89,10 +89,12 @@ simulate_fast <- function(p1, px, i, j, changes, q, points, sds, reserve, zones,
   }))
 }
 
-# Mean difference with a 95% interval from a bootstrap of whole seasons
-bootstrap_seasons <- function(season, x) {
-  s <- tapply(x, season, mean); set.seed(1); bs <- replicate(4000, mean(sample(s, replace = TRUE)))
-  tibble(dif = mean(x), low = quantile(bs, 0.025), high = quantile(bs, 0.975), better = sum(s < 0), n = length(s))
+# Mean of x with a 95% interval from a bootstrap of whole seasons. Every forecast has the same weight; if x has one mean per season, size
+# is the number of forecasts of each season
+bootstrap_seasons <- function(season, x, size = rep(1, length(x))) {
+  s <- tapply(x * size, season, sum); m <- tapply(size, season, sum); set.seed(1)
+  bs <- replicate(4000, { k <- sample(length(s), replace = TRUE); sum(s[k]) / sum(m[k]) })
+  tibble(dif = sum(s) / sum(m), low = quantile(bs, 0.025), high = quantile(bs, 0.975), better = sum(s < 0), n = length(s))
 }
 interval_score <- function(low, high, y) (high - low) + 20 * pmax(low - y, 0) + 20 * pmax(y - high, 0)     # level 90%
 
