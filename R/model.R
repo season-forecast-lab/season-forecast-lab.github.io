@@ -1,10 +1,10 @@
-# Forecast of the final standings of a football league from betting odds and Elo ratings.
+# Forecast of the final standings of a football league from betting odds: the *Market* model of the paper.
 #
 # Match model:   Poisson goals with the Dixon-Coles correction; attack a_i and defence d_i of each team (Section 4.1)
-# Estimation:    strengths fitted to the bookmaker-implied probabilities by cross-entropy (Section 4.2)
-# Elo prior:     strengths as a linear function of the Elo rating, used before matchday 3 only (Sections 4.3 and 4.4)
-# Standings:     exact expected points; intervals, positions and zone probabilities by simulation (Section 4.5)
-# Calibration:   random change of team strength in each simulated season (Section 4.6)
+# Estimation:    strengths fitted to the bookmaker-implied probabilities by cross-entropy; before the third matchday, also to those of the
+#                previous season (Section 4.3)
+# Standings:     exact expected points; intervals, positions and zone probabilities by simulation (Section 4.6)
+# Calibration:   random change of team strength in each simulated season (Section 4.7)
 #
 # Data frames of matches have the columns
 #   date, home, away        date and teams
@@ -17,25 +17,23 @@ MAX_GOALS <- 10
 
 # --- Production settings ----------------------------------------------------------------------------------------------
 
-MODEL_VERSION <- "1.2"                      # 1.1 (24 December 2026): Elo weights of each division; no effect from matchday 3 on
+MODEL_VERSION <- "1.3"                      # 1.1 (24 December 2026): Elo weights of each division; no effect from matchday 3 on
                                             # 1.2 (24 December 2026): age of the played matches counted up to the next round
+                                            # 1.3 (25 December 2026): odds of the previous season instead of the Elo rating in the first
+                                            # matchdays; no effect from matchday 3 on
 XI <- 0.04                                  # time decay per day of the odds of played matches
 ETA <- 0.01                                 # penalty on the squared strengths
-ELO_J_MAX <- 3                              # the Elo prior is used while J < 3 matchdays played (J_E in Eq. 5)
+XI_START <- 0.01                            # time decay (xi_0) while J < J_START matchdays played, when the odds of the previous
+J_START <- 3                                # season in the same league are also used
 N_SIM <- 10000                              # simulated seasons
 
-# Divisions: teams, zones (positions from-to, reserve teams skipped), relegated teams, reserve teams of 2026/27,
-# Elo-to-strength coefficients (mu, h, rho before the tanh transform, beta_a, beta_d, delta_a, delta_d), weight of the
-# Elo prior, omega * exp(-kappa * J) after J matchdays (Eq. 5), and calibration of the intervals
-# (drift = sigma_d per matchday; early = sigma_0 up to matchday `full`, decreasing to 0 at matchday `zero`)
+# Divisions: teams, zones (positions from-to, reserve teams skipped), relegated teams, reserve teams of 2026/27 and calibration of the
+# intervals (drift = sigma_d per matchday; early = sigma_0 up to matchday `full`, decreasing to 0 at matchday `zero`)
 DIVISIONS <- list(
   first = list(name = "LaLiga 1ªD", n_teams = 20, zones = list(title = c(1, 1), top4 = c(1, 4)), n_relegated = 3,
-               reserves = character(), elo_coef = c(0.08643, 0.2804, -0.3231, 0.2620, 0.1525, 0, 0),
-               elo_weight = c(omega = 0.94, kappa = 0.54), drift = 0, early = NULL),
+               reserves = character(), drift = 0, early = NULL),
   second = list(name = "LaLiga 2ªD", n_teams = 22, zones = list(promotion = c(1, 2), playoff = c(3, 6)), n_relegated = 4,
-                reserves = c("Celta B", "Sociedad B"),
-                elo_coef = c(0.02162, 0.3026, -0.3563, 0.2506, 0.2010, 0.01413, -0.1335),
-                elo_weight = c(omega = 0.63, kappa = 0.11), drift = 0.037, early = c(sd = 0.15, full = 10, zero = 20))
+                reserves = c("Celta B", "Sociedad B"), drift = 0.037, early = c(sd = 0.15, full = 10, zero = 20))
 )
 
 # --- Match model ------------------------------------------------------------------------------------------------------
@@ -105,43 +103,94 @@ remove_margin_shin <- function(o1, ox, o2) {
 
 # --- Estimation -------------------------------------------------------------------------------------------------------
 
-# Strengths that best reproduce the market probabilities of all the matches in `m` at once: played matches weighted by
-# exp(-xi * days since the match) and upcoming matches with published odds, with weight 1. If `p0` (a previous solution)
-# is used as the starting point, reset p0[3]: rho may be saturated, where its gradient vanishes.
-fit_market <- function(m, ref_date, n, xi = XI, eta = ETA, p0 = NULL) {
-  m <- m[!is.na(m$odds_1) & !is.na(m$odds_x) & !is.na(m$odds_2), ]
-  w <- exp(-xi * pmax(0, as.numeric(ref_date - m$date)))
-  p <- remove_margin_shin(m$odds_1, m$odds_x, m$odds_2)
-  ou <- with(m, cbind(1 / odds_under, 1 / odds_over)); ou <- ou / rowSums(ou)
-  has_ou <- !is.na(ou[, 1])
-  loss <- function(par) {
-    q <- unpack(par, n)
-    l <- goal_rates(q, m$i, m$j)
-    pr <- pmax(outcome_probs(l$lh, l$la, q$rho), 1e-12)
-    e <- p[, 1] * log(pr[, "p1"]) + p[, 2] * log(pr[, "px"]) + p[, 3] * log(pr[, "p2"])
-    e_ou <- ou[, 1] * log(pr[, "under"]) + ou[, 2] * log(pmax(1 - pr[, "under"], 1e-12))
-    -sum(w * (e + ifelse(has_ou, e_ou, 0))) + eta * sum(q$a^2 + q$d^2)
+# probs_fast() gives the same probabilities as outcome_probs(), with the Poisson probabilities by recurrence and, optionally, their
+# derivatives with respect to log(lh) and log(la).
+# Dixon-Coles correction: as PH0 * lh = PH1 and PA0 * la = PA1, the four terms are +-rho * K with K = PH1 * PA1
+probs_fast <- function(lh, la, rho, deriv = FALSE) {
+  ph <- exp(-lh); pa <- exp(-la)
+  p1 <- px <- C <- numeric(length(lh))
+  if (deriv) { d1h <- d1a <- dxh <- dxa <- dC <- numeric(length(lh)) }
+  PH <- PA <- vector("list", 3)
+  for (x in 0:MAX_GOALS) {
+    if (x > 0) { ph <- ph * lh / x; pa <- pa * la / x }
+    if (x < 3) { PH[[x + 1]] <- ph; PA[[x + 1]] <- pa }
+    p1 <- p1 + ph * C; b <- ph * pa; px <- px + b
+    if (deriv) {
+      d1h <- d1h + ph * (x - lh) * C; d1a <- d1a + ph * dC
+      dxh <- dxh + b * (x - lh); dxa <- dxa + b * (x - la)
+      dC <- dC + pa * (x - la)
+    }
+    C <- C + pa
   }
-  fit <- optim(if (is.null(p0)) start_values(n) else p0, loss, method = "BFGS", control = list(maxit = 500))
-  unpack(fit$par, n)
+  K <- PH[[2]] * PA[[2]]
+  r <- list(p1 = p1 + rho * K, px = px - 2 * rho * K, p2 = 1 - p1 - px + rho * K)
+  if (!deriv) return(r)
+  s2 <- PA[[1]] + PA[[2]]; s3 <- s2 + PA[[3]]
+  r$pu <- PH[[1]] * s3 + PH[[2]] * s2 + PH[[3]] * PA[[1]]        # fewer than 2.5 goals
+  da <- list(PA[[1]] * (0 - la), PA[[2]] * (1 - la), PA[[3]] * (2 - la))
+  Kh <- K * (1 - lh); Ka <- K * (1 - la)
+  c(r, list(K = K, d1h = d1h + rho * Kh, d1a = d1a + rho * Ka, dxh = dxh - 2 * rho * Kh, dxa = dxa - 2 * rho * Ka,
+            d2h = -d1h - dxh + rho * Kh, d2a = -d1a - dxa + rho * Ka,
+            duh = PH[[1]] * (0 - lh) * s3 + PH[[2]] * (1 - lh) * s2 + PH[[3]] * (2 - lh) * PA[[1]],
+            dua = PH[[1]] * (da[[1]] + da[[2]] + da[[3]]) + PH[[2]] * (da[[1]] + da[[2]]) + PH[[3]] * da[[1]]))
 }
 
-# Strengths given by the Elo ratings (`elo`: data frame team, elo), in the order of `teams`
-elo_strengths <- function(elo, teams, reserves, coef) {
-  x <- (elo$elo[match(teams, elo$team)] - mean(elo$elo)) / 100
-  f <- as.numeric(teams %in% reserves)
-  list(mu = coef[1], h = coef[2], rho = 0.2 * tanh(coef[3]), a = coef[4] * x + coef[6] * f, d = coef[5] * x + coef[7] * f)
+# m: i, j, date, s1, sx, s2 (market probabilities without margin) and su (probability of fewer than 2.5 goals; may be NA)
+fit_fast <- function(m, ref_date, xi, n, eta = ETA, p0 = NULL, reltol = 1e-10, squared = FALSE) {
+  m <- m[!is.na(m$s1), ]; i <- m$i; j <- m$j
+  w <- exp(-xi * pmax(0, as.numeric(ref_date - m$date)))
+  ou <- !is.na(m$su); under <- ifelse(ou, m$su, 0); over <- ifelse(ou, 1 - m$su, 0)
+  k <- seq_len(n); zero <- numeric(n); last <- NULL
+  evaluate <- function(p) {
+    if (!is.null(last) && identical(last$p, p)) return(last)
+    a <- p[3 + k]; d <- p[3 + n + k]; tr <- tanh(p[3])
+    lh <- exp(p[1] + p[2] + a[i] - d[j]); la <- exp(p[1] + a[j] - d[i])
+    q <- probs_fast(lh, la, 0.2 * tr, deriv = TRUE)
+    if (squared) {
+      f <- sum(w * ((m$s1 - q$p1)^2 + (m$sx - q$px)^2 + (m$s2 - q$p2)^2 + 2 * ou * (under - q$pu)^2)) + eta * sum(a^2 + d^2)
+      u1 <- 2 * w * (m$s1 - q$p1); ux <- 2 * w * (m$sx - q$px); u2 <- 2 * w * (m$s2 - q$p2); uu <- 4 * w * ou * (under - q$pu)
+    } else {
+      f <- -sum(w * (m$s1 * log(q$p1) + m$sx * log(q$px) + m$s2 * log(q$p2) + under * log(q$pu) + over * log(1 - q$pu))) +
+        eta * sum(a^2 + d^2)
+      u1 <- w * m$s1 / q$p1; ux <- w * m$sx / q$px; u2 <- w * m$s2 / q$p2; uu <- w * (under / q$pu - over / (1 - q$pu))
+    }
+    gh <- u1 * q$d1h + ux * q$dxh + u2 * q$d2h + uu * q$duh
+    ga <- u1 * q$d1a + ux * q$dxa + u2 * q$d2a + uu * q$dua
+    gr <- sum(q$K * (u1 - 2 * ux + u2)) * 0.2 * (1 - tr^2)
+    g_att <- rowsum(c(gh, ga, zero), c(i, j, k))[, 1]; g_def <- rowsum(c(gh, ga, zero), c(j, i, k))[, 1]
+    last <<- list(p = p, f = f, g = c(-sum(gh) - sum(ga), -sum(gh), -gr, -g_att + 2 * eta * a, g_def + 2 * eta * d))
+    last
+  }
+  # rho = 0.2 tanh(p3): if p3 saturates (it happens with a single matchday) its gradient is 0 and a warm start would stay at
+  # rho = +-0.2. Hence p3 is limited at the start and, if it ends saturated, the fit is repeated from 0
+  # (suppressWarnings: in some long steps of the line search the loss is not defined and optim() shortens them)
+  run <- function(p) suppressWarnings(optim(p, function(p) evaluate(p)$f, function(p) evaluate(p)$g, method = "BFGS",
+                                            control = list(maxit = 1000, reltol = reltol)))
+  if (!is.null(p0)) p0[3] <- max(-0.5, min(0.5, p0[3]))
+  o <- run(if (is.null(p0)) start_values(n) else p0)
+  if (abs(o$par[3]) > 2) { p <- o$par; p[3] <- 0; o2 <- run(p); if (o2$value < o$value) o <- o2 }
+  unpack(o$par, n)
 }
 
-# Weight of the Elo model after J matchdays (vector). weights: omega and kappa, the element elo_weight of DIVISIONS
-elo_weight <- function(J, weights, has_elo = TRUE) if (has_elo) ifelse(J < ELO_J_MAX, weights[["omega"]] * exp(-weights[["kappa"]] * J), 0) else 0 * J
+# Strengths that best reproduce the market probabilities of all the matches in `m` at once (columns i, j, date and odds): played
+# matches weighted by exp(-xi * days since the match) and upcoming matches with published odds, with weight 1
+fit_market <- function(m, ref_date, n, xi = XI, eta = ETA, p0 = NULL) {
+  p <- remove_margin_shin(m$odds_1, m$odds_x, m$odds_2); under <- 1 / m$odds_under
+  fit_fast(data.frame(i = m$i, j = m$j, date = m$date, s1 = p[, 1], sx = p[, 2], s2 = p[, 3], su = under / (under + 1 / m$odds_over)),
+           ref_date, xi, n, eta, p0)
+}
 
-# Probabilities of the pending matches: linear pool of the market model and the Elo model (q_elo = NULL: market only)
-combine <- function(pending, q_market, J, q_elo = NULL, weights = NULL) {
-  w <- elo_weight(J, weights, !is.null(q_elo))
-  p <- predict_matches(q_market, pending)[, c("p1", "px", "p2")]
-  if (w > 0) p <- w * predict_matches(q_elo, pending)[, c("p1", "px", "p2")] + (1 - w) * p
-  dplyr::bind_cols(dplyr::select(pending, home, away), p)
+# Strengths of the `teams` before the next round. played and upcoming (or NULL): matches of the season in progress; previous: matches of the
+# previous season in the same league (or NULL), used only while J < J_START. A team that was not in the league starts at the average.
+# The age of the played matches is counted up to the first day with upcoming odds, as in the validation
+current_strengths <- function(played, upcoming, teams, previous = NULL) {
+  n <- length(teams)
+  start <- NROW(previous) > 0 && nrow(played) / (n / 2) < J_START
+  all_teams <- c(teams, if (start) setdiff(sort(unique(c(previous$home, previous$away))), teams))
+  m <- dplyr::bind_rows(if (start) previous, played, upcoming) |> dplyr::mutate(i = match(home, all_teams), j = match(away, all_teams))
+  ref_date <- if (NROW(upcoming)) max(played$date, min(upcoming$date)) else max(played$date)
+  q <- fit_market(m, ref_date, length(all_teams), if (start) XI_START else XI)
+  list(mu = q$mu, h = q$h, rho = q$rho, a = q$a[seq_len(n)], d = q$d[seq_len(n)])
 }
 
 # --- Standings --------------------------------------------------------------------------------------------------------
@@ -322,10 +371,10 @@ simulate_season <- function(q, pending, table, teams, reserves, n_sim = N_SIM, p
 # --- The whole forecast of a division ---------------------------------------------------------------------------------
 
 # played: played matches with their pre-match odds; upcoming: matches with published odds (home, away, date and odds) or NULL;
-# elo: data frame (team, elo) or NULL (needed only before the third matchday). `upcoming_probs` (home, away, p1, px, p2)
+# previous: matches of the previous season with their odds, or NULL (needed only before the third matchday). `upcoming_probs` (home, away, p1, px, p2)
 # replaces the probabilities obtained from the average odds of `upcoming`: the live system averages the
 # Shin probabilities of the individual bookmakers.
-forecast_division <- function(played, division, upcoming = NULL, elo = NULL, n_sim = N_SIM, upcoming_probs = NULL) {
+forecast_division <- function(played, division, upcoming = NULL, previous = NULL, n_sim = N_SIM, upcoming_probs = NULL) {
   div <- DIVISIONS[[division]]
   teams <- sort(unique(c(played$home, played$away)))
   if (length(teams) != div$n_teams) stop("The first matchday must be complete: ", length(teams), " teams found")
@@ -340,11 +389,8 @@ forecast_division <- function(played, division, upcoming = NULL, elo = NULL, n_s
       upcoming_probs <- dplyr::tibble(home = upcoming$home, away = upcoming$away, p1 = p[, 1], px = p[, 2], p2 = p[, 3])
     }
   }
-  # The age of the played matches is counted up to the first day with upcoming odds, as in the validation
-  ref_date <- if (NROW(upcoming)) max(played$date, min(upcoming$date)) else max(played$date)
-  q <- fit_market(dplyr::bind_rows(played, upcoming), ref_date, length(teams))
-  q_elo <- if (!is.null(elo) && J < ELO_J_MAX) elo_strengths(elo, teams, div$reserves, div$elo_coef)
-  probs <- combine(pending, q, J, q_elo, div$elo_weight)
+  q <- current_strengths(played, upcoming, teams, previous)
+  probs <- dplyr::bind_cols(dplyr::select(pending, home, away), predict_matches(q, pending)[, c("p1", "px", "p2")])
   if (NROW(upcoming_probs))
     probs <- dplyr::bind_rows(dplyr::anti_join(probs, upcoming_probs, by = c("home", "away")), upcoming_probs)
   sim <- simulate_season(q, pending, standings(played), teams, div$reserves, n_sim, probs, played, div$zones,

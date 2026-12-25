@@ -1,6 +1,4 @@
-# Shared by the validation scripts: settings, seasons and fast versions of the functions of R/model.R (same model):
-#   probs_fast()     = outcome_probs(), with the Poisson probabilities by recurrence and optional derivatives
-#   fit_fast()       = fit_market() with analytical gradient; optionally with squared error instead of cross-entropy
+# Shared by the validation scripts: settings, seasons and a fast version of the simulation of R/model.R:
 #   simulate_fast()  = simulate_season() for several sizes of the strength change at once, with the same random numbers and
 #                      ties broken at random
 suppressPackageStartupMessages({ library(tidyverse); library(parallel) })
@@ -42,71 +40,6 @@ add_blocks <- function(m) { r <- round_start(m$date); m$block <- match(r, sort(u
 # Points won by each of the n teams in the matches m (i, j, res)
 points_won <- function(m, n) {
   tabulate(m$i[m$res == "1"], n) * 3 + tabulate(m$i[m$res == "X"], n) + tabulate(m$j[m$res == "2"], n) * 3 + tabulate(m$j[m$res == "X"], n)
-}
-
-# Dixon-Coles correction: as PH0 * lh = PH1 and PA0 * la = PA1, the four terms are +-rho * K with K = PH1 * PA1
-probs_fast <- function(lh, la, rho, deriv = FALSE) {
-  ph <- exp(-lh); pa <- exp(-la)
-  p1 <- px <- C <- numeric(length(lh))
-  if (deriv) { d1h <- d1a <- dxh <- dxa <- dC <- numeric(length(lh)) }
-  PH <- PA <- vector("list", 3)
-  for (x in 0:MAX_GOALS) {
-    if (x > 0) { ph <- ph * lh / x; pa <- pa * la / x }
-    if (x < 3) { PH[[x + 1]] <- ph; PA[[x + 1]] <- pa }
-    p1 <- p1 + ph * C; b <- ph * pa; px <- px + b
-    if (deriv) {
-      d1h <- d1h + ph * (x - lh) * C; d1a <- d1a + ph * dC
-      dxh <- dxh + b * (x - lh); dxa <- dxa + b * (x - la)
-      dC <- dC + pa * (x - la)
-    }
-    C <- C + pa
-  }
-  K <- PH[[2]] * PA[[2]]
-  r <- list(p1 = p1 + rho * K, px = px - 2 * rho * K, p2 = 1 - p1 - px + rho * K)
-  if (!deriv) return(r)
-  s2 <- PA[[1]] + PA[[2]]; s3 <- s2 + PA[[3]]
-  r$pu <- PH[[1]] * s3 + PH[[2]] * s2 + PH[[3]] * PA[[1]]        # fewer than 2.5 goals
-  da <- list(PA[[1]] * (0 - la), PA[[2]] * (1 - la), PA[[3]] * (2 - la))
-  Kh <- K * (1 - lh); Ka <- K * (1 - la)
-  c(r, list(K = K, d1h = d1h + rho * Kh, d1a = d1a + rho * Ka, dxh = dxh - 2 * rho * Kh, dxa = dxa - 2 * rho * Ka,
-            d2h = -d1h - dxh + rho * Kh, d2a = -d1a - dxa + rho * Ka,
-            duh = PH[[1]] * (0 - lh) * s3 + PH[[2]] * (1 - lh) * s2 + PH[[3]] * (2 - lh) * PA[[1]],
-            dua = PH[[1]] * (da[[1]] + da[[2]] + da[[3]]) + PH[[2]] * (da[[1]] + da[[2]]) + PH[[3]] * da[[1]]))
-}
-
-# m: i, j, date, s1, sx, s2 (market probabilities without margin) and su (probability of fewer than 2.5 goals; may be NA)
-fit_fast <- function(m, ref_date, xi, n, eta = ETA, p0 = NULL, reltol = 1e-10, squared = FALSE) {
-  m <- m[!is.na(m$s1), ]; i <- m$i; j <- m$j
-  w <- exp(-xi * pmax(0, as.numeric(ref_date - m$date)))
-  ou <- !is.na(m$su); under <- ifelse(ou, m$su, 0); over <- ifelse(ou, 1 - m$su, 0)
-  k <- seq_len(n); zero <- numeric(n); last <- NULL
-  evaluate <- function(p) {
-    if (!is.null(last) && identical(last$p, p)) return(last)
-    a <- p[3 + k]; d <- p[3 + n + k]; tr <- tanh(p[3])
-    lh <- exp(p[1] + p[2] + a[i] - d[j]); la <- exp(p[1] + a[j] - d[i])
-    q <- probs_fast(lh, la, 0.2 * tr, deriv = TRUE)
-    if (squared) {
-      f <- sum(w * ((m$s1 - q$p1)^2 + (m$sx - q$px)^2 + (m$s2 - q$p2)^2 + 2 * ou * (under - q$pu)^2)) + eta * sum(a^2 + d^2)
-      u1 <- 2 * w * (m$s1 - q$p1); ux <- 2 * w * (m$sx - q$px); u2 <- 2 * w * (m$s2 - q$p2); uu <- 4 * w * ou * (under - q$pu)
-    } else {
-      f <- -sum(w * (m$s1 * log(q$p1) + m$sx * log(q$px) + m$s2 * log(q$p2) + under * log(q$pu) + over * log(1 - q$pu))) +
-        eta * sum(a^2 + d^2)
-      u1 <- w * m$s1 / q$p1; ux <- w * m$sx / q$px; u2 <- w * m$s2 / q$p2; uu <- w * (under / q$pu - over / (1 - q$pu))
-    }
-    gh <- u1 * q$d1h + ux * q$dxh + u2 * q$d2h + uu * q$duh
-    ga <- u1 * q$d1a + ux * q$dxa + u2 * q$d2a + uu * q$dua
-    gr <- sum(q$K * (u1 - 2 * ux + u2)) * 0.2 * (1 - tr^2)
-    g_att <- rowsum(c(gh, ga, zero), c(i, j, k))[, 1]; g_def <- rowsum(c(gh, ga, zero), c(j, i, k))[, 1]
-    last <<- list(p = p, f = f, g = c(-sum(gh) - sum(ga), -sum(gh), -gr, -g_att + 2 * eta * a, g_def + 2 * eta * d))
-    last
-  }
-  # rho = 0.2 tanh(p3): if p3 saturates (it happens with a single matchday) its gradient is 0 and a warm start would stay at
-  # rho = +-0.2. Hence p3 is limited at the start and, if it ends saturated, the fit is repeated from 0
-  run <- function(p) optim(p, function(p) evaluate(p)$f, function(p) evaluate(p)$g, method = "BFGS", control = list(maxit = 1000, reltol = reltol))
-  if (!is.null(p0)) p0[3] <- max(-0.5, min(0.5, p0[3]))
-  o <- run(if (is.null(p0)) start_values(n) else p0)
-  if (abs(o$par[3]) > 2) { p <- o$par; p[3] <- 0; o2 <- run(p); if (o2$value < o$value) o <- o2 }
-  unpack(o$par, n)
 }
 
 # Standard deviation of the strength change of each team; R: its remaining matches with change

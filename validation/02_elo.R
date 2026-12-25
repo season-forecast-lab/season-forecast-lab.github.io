@@ -1,13 +1,11 @@
-# Probabilities of the Elo model.   Writes work/elo_<division>.rds
-# ClubElo is available to us from December 2022 only, so the validation uses our own Elo rating, computed from all the league
+# Probabilities of the *Elo* model (Section 4.2).   Writes work/elo_<division>.rds
+# ClubElo is available to us from December 2022 only, so the model uses our own Elo rating, computed from all the league
 # results since 1993/94 with rules fixed in advance (World Football Elo Ratings): K = 20, home advantage of 100 points and
 # goal-difference multiplier. All the teams start at 1500; a team promoted from the third tier starts with the mean rating of the
 # teams that were relegated to it at the end of the previous season.
 # The coefficients that turn the ratings into strengths are fitted, for each season, to the odds of the previous seasons.
-# Optional comparison with ClubElo in 2023/24-2025/26: if data/clubelo.csv exists (team, date, elo; rating after the match of each
-# date; it can be built with clubelo_history() of R/data.R).
 source("validation/common.R", encoding = "UTF-8")
-K_ELO <- 20; HOME_ELO <- 100; CE_SEASONS <- c("2324", "2425", "2526")
+K_ELO <- 20; HOME_ELO <- 100
 
 goal_multiplier <- function(gd) ifelse(gd <= 1, 1, ifelse(gd == 2, 1.5, ifelse(gd == 3, 1.75, 1.75 + (gd - 3) / 8)))
 
@@ -87,16 +85,6 @@ for (division in divisions_arg()) {
   for (s in SEASONS) th[s] <- list(if (s == SEASONS[1]) NULL else (last <- fit_elo(fr[fr$season < s, ], last)))
   pred <- list(own = map(set_names(SEASONS), ~ predictions(.x, xs, th[[.x]])))
 
-  if (file.exists("data/clubelo.csv")) {
-    ce <- read_csv("data/clubelo.csv", show_col_types = FALSE)
-    xc <- centred(function(s, t, date) {
-      if (!s %in% CE_SEASONS) return(rep(NA_real_, length(t)))
-      map_dbl(t, function(e) { h <- ce[ce$team == e & ce$date < date, ]; if (nrow(h)) h$elo[which.max(h$date)] else NA_real_ }) })
-    fc <- rows(xc, CE_SEASONS); th_all <- fit_elo(fc)
-    pred$clubelo_all <- map(set_names(SEASONS), ~ predictions(.x, xc, if (.x %in% CE_SEASONS) th_all))         # coefficients: three seasons
-    pred$clubelo_previous <- map(set_names(SEASONS), function(s) { ant <- CE_SEASONS[CE_SEASONS < s]           # ... and previous ones only
-      predictions(s, xc, if (s %in% CE_SEASONS && length(ant)) fit_elo(fc[fc$season %in% ant, ])) })
-  }
   saveRDS(list(pred = pred, coef = th), work_file("elo", division))
-  message(DIVISIONS[[division]]$name, ": Elo model ready", if (length(pred) > 1) " (with ClubElo)")
+  message(DIVISIONS[[division]]$name, ": Elo model ready")
 }

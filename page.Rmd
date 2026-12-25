@@ -32,7 +32,7 @@ n_first <- DIVISIONS$first$n_teams; n_second <- DIVISIONS$second$n_teams
 
 ::: {.lead}
 Forecast of the final tables of the first (`r DIVISIONS$first$name`) and second (`r DIVISIONS$second$name`) divisions of Spanish
-football, computed from betting odds and club Elo ratings. This page is updated every morning. The method and its validation are described in the paper
+football, computed from betting odds. This page is updated every morning. The method and its validation are described in the paper
 `r paper`.
 :::
 

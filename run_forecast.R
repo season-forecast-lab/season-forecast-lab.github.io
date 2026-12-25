@@ -14,14 +14,14 @@ for (d in names(DIVISIONS)) {
   download.file(sprintf(FD_URL, season, FD_DIVISION[[d]]), file, mode = "wb", quiet = TRUE)
   played <- read_football_data(file)
   J <- nrow(played) / (DIVISIONS[[d]]$n_teams / 2)
-  elo <- if (J < ELO_J_MAX) clubelo_ratings(sort(unique(c(played$home, played$away))))
+  previous <- if (J < J_START) read_previous_season(d, season)
   upcoming <- read_fixtures(d)
-  f <- forecast_division(played, d, upcoming, elo)
+  f <- forecast_division(played, d, upcoming, previous)
   write_csv(mutate(f$forecast, expected = round(expected, 3)), sprintf("data/live/forecast_%s.csv", d))
   write_csv(select(played, date, home, away, hg, ag), sprintf("data/live/matches_%s.csv", d))
   status <- bind_rows(status, tibble(
     division = d, updated_utc = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"), matches_played = nrow(played), J = round(J, 2),
-    elo_weight = elo_weight(J, DIVISIONS[[d]]$elo_weight, !is.null(elo)), upcoming_with_odds = NROW(upcoming), n_sim = N_SIM, model_version = MODEL_VERSION))
+    previous_matches = NROW(previous), upcoming_with_odds = NROW(upcoming), n_sim = N_SIM, model_version = MODEL_VERSION))
   cat("\n", DIVISIONS[[d]]$name, ": ", nrow(played), " matches played, ", NROW(upcoming), " upcoming matches with odds\n", sep = "")
   print(as.data.frame(mutate(f$forecast, across(where(is.numeric), ~ round(.x, 3)))), row.names = FALSE)
 }

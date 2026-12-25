@@ -1,4 +1,4 @@
-# Season forecasts for Spanish football from betting odds and Elo ratings
+# Season forecasts for Spanish football from betting odds
 
 Code and derived results of the paper *Daily forecasting of final standings in Spanish football's first and second divisions*,
 and the page with the live forecasts of the 2026/27 season.
@@ -11,7 +11,7 @@ forecast is updated every morning, once the results and odds have been updated, 
 
 | Path | Contents |
 |---|---|
-| `R/model.R` | The model: estimation from betting odds, Elo prior, combination, exact expected points, simulation, tie-breaks, calibration |
+| `R/model.R` | The *Market* model of the paper: estimation from betting odds, exact expected points, simulation, tie-breaks, calibration |
 | `R/data.R` | Reading of the data sources |
 | `R/matchdays.R`, `R/charts.R` | Matchday of each match, charts and table of the page |
 | `run_forecast.R` | Forecast of the current season from public files only |
@@ -37,31 +37,31 @@ hours and the odds of the next round from several bookmakers, so that its figure
 
 ```
 Rscript validation/01_data.R         # downloads and prepares the data (a few minutes)
-Rscript validation/02_elo.R          # Elo rating and its model (1 min)
-Rscript validation/03_grid.R         # market model with every value of the hyperparameters (15 min)
-Rscript validation/03b_goals.R       # goal-based model used for comparison (10 min)
-Rscript validation/04_forecasts.R    # forecasts of final points and intervals before every round (20 min)
-Rscript validation/05_dynamic.R      # dynamic model (5 min)
+Rscript validation/02_elo.R          # Elo rating and Elo model (1 min)
+Rscript validation/03_grid.R         # Market model with every value of xi and eta, only the season in progress (15 min)
+Rscript validation/03a_start.R       # Market model with the odds of the previous season, first matchdays (3 min)
+Rscript validation/03b_goals.R       # Goals model (5 min)
+Rscript validation/04_forecasts.R    # Market: forecasts of final points and intervals before every round (25 min)
+Rscript validation/05_dynamic.R      # Dynamic Model (5 min)
 Rscript validation/06_tables.R       # results/*.csv (1 min)
 ```
 
-Times with 12 cores; the variable `CORES` sets their number. `validation/check_fast.R` checks that the fast functions used in the validation
-agree with the ones of the live system, and `validation/07_timing.R` measures the time of each fit.
+Times with 12 cores; the variable `CORES` sets their number. `validation/check_fast.R` checks the fast functions used in the estimation and
+in the validation against slower and simpler versions.
 
 The columns `low` and `high` (alone or after the name of a measure) are 95% bootstrap intervals over seasons.
 
 | Paper | File in `results/` |
 |---|---|
-| Section 3 (matches; computing time) | `dataset.csv`, `timing.csv` |
-| Section 4.6 (drift of the strengths) | `drift.csv`, `drift_by_lag.csv` |
+| Section 3 (matches) | `dataset.csv` |
+| Section 4.7 (drift of the strengths) | `drift.csv`, `drift_by_lag.csv` |
+| Section 5.2 (penalty of *Goals*) | `goals_eta.csv` |
 | Table 1 and Figure 1 | `accuracy_by_stage.csv`, `error_curve.csv` |
-| Table 2 | `ablation.csv` |
-| Section 6.1 (ClubElo) | `clubelo.csv` |
-| Figure 2 | `hyperparameter_surface.csv` |
-| Table 3 | `rolling_selection.csv`, `selected_hyperparameters.csv` |
-| Table 4, Figure 3 and Section 6.3 (differences) | `intervals.csv`, `interval_differences.csv`, `interval_rules.csv` |
-| Figure 4 | `reliability.csv`, `zone_skill.csv` |
-| Table 5 | `dynamic.csv`, `dynamic_differences.csv` |
+| Section 6.1 (*Dynamic Model* and *Market*) | `dynamic_differences.csv` |
+| Table 2, and *Goals* with three previous seasons (Section 6.1) | `ablation.csv`; last row of each league, `dynamic_differences.csv` (average) |
+| Section 6.3 | `parameter_surface.csv`, `rolling_selection.csv`, `selected_parameters.csv` |
+| Table 3 and Figure 2 | `intervals.csv`, `interval_differences.csv`, `interval_rules.csv`, `dynamic.csv` |
+| Figure 3 | `reliability.csv`, `zone_skill.csv` |
 | Other figures quoted in the text | `text_figures.csv` |
 | Forecast of each team before each round, 2008/09-2025/26 | `validation_first.csv`, `validation_second.csv` |
 
@@ -72,14 +72,14 @@ The columns `low` and `high` (alone or after the name of a measure) are 95% boot
 weights of the Elo prior, which are now different in each division. They are used only before the third matchday, so versions 1.0 and 1.1 give
 the same forecasts for the rest of the 2026/27 season. Version 1.2 (24 December 2026) counts the age of the played matches up to the next
 round, as the validation does, and not up to the last match played. The expected points change by about 0.2 at most during the Christmas break and
-less in a normal week. At the end of the 2026/27 season the forecasts can be compared with the final standings.
+less in a normal week. Version 1.3 (25 December 2026) replaces the Elo rating of the first matchdays by the odds of the previous season, and
+computes the fit with an analytical gradient. From the third matchday on the expected points change by 0.01 at most. At the end of the 2026/27 season the forecasts can be compared with the final standings.
 
 ## Data that are not redistributed
 
 - Historical results and average odds: [football-data.co.uk](https://www.football-data.co.uk). The scripts download them. Its [fair data usage
   policy](https://football-data.co.uk/contact.php) allows academic research, with at most two automated downloads per week, so please do not run
   `run_forecast.R` on a more frequent schedule. The live system follows the same limit.
-- Elo ratings: [clubelo.com](http://clubelo.com). Needed only before the third matchday, and for the comparison of Section 6.1.
 - The live odds of the individual bookmakers used by the live system.
 
 The only match data in this repository are the results of the 2026/27 season (`data/live/matches_*.csv`), which are needed to draw the page.

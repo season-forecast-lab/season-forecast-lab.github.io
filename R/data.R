@@ -26,32 +26,16 @@ read_fixtures <- function(division, file = "https://www.football-data.co.uk/fixt
   if (nrow(d)) d
 }
 
-# ClubElo ratings on a date (last value before it), needed only before the third matchday. The page of each club contains its
-# rating after every match since the end of 2022. football-data.co.uk name -> address, if it is not the name without spaces
-CLUBELO_PAGES <- c(
-  "Andorra" = "fc-andorra", "Ath Bilbao" = "athletic-club", "Ath Madrid" = "atletico", "Celta" = "rc-celta",
-  "Celta B" = "rc-celta-b", "Ceuta" = "ad-ceuta-fc", "Cultural Leonesa" = "cultural-leonesa", "Espanol" = "Espanyol",
-  "La Coruna" = "Depor", "Las Palmas" = "LasPalmas", "Real Madrid" = "realmadrid", "Sociedad B" = "SociedadB",
-  "Sp Gijon" = "Gijon", "Vallecano" = "RayoVallecano", "Villarreal B" = "VillarrealB")
-clubelo_history <- function(team) {
-  page <- if (team %in% names(CLUBELO_PAGES)) CLUBELO_PAGES[[team]] else gsub(" ", "", team)
-  html <- paste(readLines(paste0("https://clubelo.com/", page), warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-  pattern <- '"Date":\\s*"(\\d{4}-\\d{2}-\\d{2})T[^}]*?"Elo":\\s*([0-9.]+)'
-  m <- regmatches(html, gregexpr(pattern, html, perl = TRUE))[[1]]
-  dplyr::tibble(date = as.Date(sub(pattern, "\\1", m, perl = TRUE)), elo = as.numeric(sub(pattern, "\\2", m, perl = TRUE))) |>
-    dplyr::distinct() |>
-    dplyr::arrange(date)
-}
-clubelo_ratings <- function(teams, date = Sys.Date(), pause = 1) {
-  elo <- vapply(teams, function(t) {
-    Sys.sleep(pause)
-    h <- tryCatch(clubelo_history(t), error = function(e) NULL)
-    h <- h[h$date < date, ]
-    if (is.null(h) || !nrow(h)) NA_real_ else h$elo[which.max(h$date)]
-  }, numeric(1))
-  if (anyNA(elo)) {
-    warning("No ClubElo rating for ", paste(teams[is.na(elo)], collapse = ", "), ": the forecast is made without Elo")
-    return(NULL)
+# Season before a given one: "2627" -> "2526"
+season_before <- function(season) { y <- as.integer(substr(season, 1, 2)); sprintf("%02d%02d", (y - 1) %% 100, y) }
+
+# Matches of the previous season with their odds, needed only before the third matchday. The file is downloaded once and kept in
+# data/football-data/ (not in the repository)
+read_previous_season <- function(division, season, folder = "data/football-data") {
+  file <- file.path(folder, sprintf("%s_%s.csv", FD_DIVISION[[division]], season_before(season)))
+  if (!file.exists(file)) {
+    dir.create(folder, showWarnings = FALSE, recursive = TRUE)
+    download.file(sprintf(FD_URL, season_before(season), FD_DIVISION[[division]]), file, mode = "wb", quiet = TRUE)
   }
-  dplyr::tibble(team = teams, elo = unname(elo))
+  read_football_data(file)
 }

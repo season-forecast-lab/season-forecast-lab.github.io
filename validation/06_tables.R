@@ -8,29 +8,27 @@ rps <- function(p1, px, o1, o12) ((p1 - o1)^2 + (p1 + px - o12)^2) / 2
 
 tables_of <- function(division) {
   out <- list(); txt <- list(); note <- function(key, value) txt[[length(txt) + 1]] <<- tibble(key = key, value = as.numeric(value))
-  z <- readRDS(work_file("matches", division)); g <- readRDS(work_file("grid", division)); goals <- readRDS(work_file("goals", division))$later; e <- readRDS(work_file("elo", division))$pred
+  z <- readRDS(work_file("matches", division)); g <- readRDS(work_file("grid", division)); goals <- readRDS(work_file("goals", division)); s0 <- readRDS(work_file("start", division)); e <- readRDS(work_file("elo", division))$pred
   fo <- readRDS(work_file("forecasts", division)); dr <- readRDS(work_file("drift", division)); div <- DIVISIONS[[division]]
   P <- z$matches; IX <- z$index; n <- z$n; NJ <- 2 * (n - 1)
   task <- function(md, s, x = NULL, e = NULL) which(g$tasks$model == md & g$tasks$season == s & g$tasks$xi %in% x & g$tasks$eta %in% e)
-  w_elo <- function(J) elo_weight(J, div$elo_weight)
+  start <- function(s, x = XI_START, e = ETA, arm = "start") s0$pred[[which(s0$tasks$arm == arm & s0$tasks$season == s & s0$tasks$xi == x & s0$tasks$eta == e)]]
 
-  # ---------- Probabilities of the matches after block b: M market, G goals, E own Elo, C ClubElo (three seasons), D ClubElo (previous)
+  # ---------- Probabilities of the matches after block b. N: only the season in progress; P: *Market* (J < 3, also the previous season with xi_0);
+  # S: xi_0 = 0.04; L: xi_0 all season; T: three previous seasons; G and H: *Goals* with one and three previous seasons; E: *Elo*
   later <- map_dfr(EVAL, function(s) {
-    m <- P[[s]]; ix <- IX[[s]]$later; M <- g$pred[[task("cross-entropy", s, XI, ETA)]]$later; G <- goals[[s]]
-    ce <- function(k, col) if (is.null(e[[k]])) NA_real_ else e[[k]][[s]]$later[, col]
-    tibble(s = s, b = ix$b, J = ix$J, i = m$i[ix$row], j = m$j[ix$row], res = m$res[ix$row], M1 = M[, 1], Mx = M[, 2], G1 = G[, 1], Gx = G[, 2],
-           E1 = ce("own", 1), Ex = ce("own", 2), C1 = ce("clubelo_all", 1), Cx = ce("clubelo_all", 2), D1 = ce("clubelo_previous", 1), Dx = ce("clubelo_previous", 2))
+    m <- P[[s]]; ix <- IX[[s]]$later; N <- g$pred[[task("cross-entropy", s, XI, ETA)]]$later; first <- ix$J < J_START
+    with_start <- function(x) { x[!first, ] <- N[!first, ]; x }
+    M <- with_start(start(s)$later); S <- with_start(start(s, XI)$later); L <- start(s, arm = "long")$later; Th <- with_start(start(s, arm = "three")$later)
+    G <- goals$later[[s]]; H <- goals$three[[s]]; E <- e$own[[s]]$later
+    tibble(s = s, b = ix$b, J = ix$J, i = m$i[ix$row], j = m$j[ix$row], res = m$res[ix$row], N1 = N[, 1], Nx = N[, 2], M1 = M[, 1], Mx = M[, 2], S1 = S[, 1], Sx = S[, 2],
+           L1 = L[, 1], Lx = L[, 2], T1 = Th[, 1], Tx = Th[, 2], G1 = G[, 1], Gx = G[, 2], H1 = H[, 1], Hx = H[, 2], E1 = E[, 1], Ex = E[, 2])
   }) |> mutate(o1 = res == "1", o12 = res != "2")
-  stopifnot(!anyNA(later$M1), !anyNA(later$E1), !anyNA(later$G1))
-  pool <- function(we, wg = 0, E1 = later$E1, Ex = later$Ex) {
-    b1 <- wg * later$G1 + (1 - wg) * later$M1; bx <- wg * later$Gx + (1 - wg) * later$Mx
-    list(p1 = ifelse(we > 0, we * E1 + (1 - we) * b1, b1), px = ifelse(we > 0, we * Ex + (1 - we) * bx, bx))
-  }
-  w <- w_elo(later$J); lp <- function(a, c) exp((1 - w) * log(a) + w * log(c))
-  u1 <- lp(later$M1, later$E1); ux <- lp(later$Mx, later$Ex); u2 <- lp(1 - later$M1 - later$Mx, 1 - later$E1 - later$Ex)
-  arms <- list(final = pool(w), with_goals = pool(w, pmin(0.10 * later$J / NJ, 1)), market = list(p1 = later$M1, px = later$Mx),
-               elo = list(p1 = later$E1, px = later$Ex), goals = list(p1 = later$G1, px = later$Gx),
-               log_pool = list(p1 = u1 / (u1 + ux + u2), px = ux / (u1 + ux + u2)), uniform = list(p1 = rep(1/3, nrow(later)), px = rep(1/3, nrow(later))))
+  stopifnot(!anyNA(later))
+  arm <- function(k) list(p1 = later[[paste0(k, "1")]], px = later[[paste0(k, "x")]]); wg <- pmin(0.10 * later$J / NJ, 1)
+  arms <- list(elo = arm("E"), market = arm("M"), goals = arm("G"), without_previous = arm("N"), short_memory = arm("S"), long_memory = arm("L"), three_seasons = arm("T"),
+               goals_three_seasons = arm("H"), with_goals = list(p1 = wg * later$G1 + (1 - wg) * later$M1, px = wg * later$Gx + (1 - wg) * later$Mx),
+               uniform = list(p1 = rep(1/3, nrow(later)), px = rep(1/3, nrow(later))))
   rps_arm <- map(arms, ~ rps(.x$p1, .x$px, later$o1, later$o12))
 
   # ---------- Points: known part (current + block b with its odds) + expected points of the later matches
@@ -43,7 +41,7 @@ tables_of <- function(division) {
   gg <- c(match(paste(later$s, later$b, later$i), key), match(paste(later$s, later$b, later$j), key), seq_len(nrow(B)))
   error <- function(p1, px) abs(B$known + as.numeric(rowsum(c(3 * p1 + px, 3 * (1 - p1 - px) + px, numeric(nrow(B))), gg)) - B$final)
   err <- map(arms, ~ error(.x$p1, .x$px)); err$uniform <- abs(B$current + 4 / 3 * (NJ - B$played) - B$final)
-  note("error_half_season", mean(err$final[abs(NJ - B$J - NJ / 2) <= 1])); note("blocks", n_distinct(paste(B$s, B$b)))
+  note("error_half_season", mean(err$market[abs(NJ - B$J - NJ / 2) <= 1])); note("blocks", n_distinct(paste(B$s, B$b)))
 
   by_stage <- function(x, J, name) tibble(stage = c(stage(J), rep("Total", length(x))), x = c(x, x)) |> group_by(stage) |> summarise("{name}" := mean(x), .groups = "drop")
   # error_low, error_high: 95% bootstrap interval over seasons (only for all the forecasts together)
@@ -51,67 +49,28 @@ tables_of <- function(division) {
       left_join(transmute(bootstrap_seasons(B$s, .x), stage = "Total", error_low = low, error_high = high), by = "stage")) |>
     left_join(imap_dfr(rps_arm, ~ mutate(by_stage(.x, later$J, "rps"), forecast = .y)), by = c("forecast", "stage")) |> relocate(forecast)
   out$error_curve <- imap_dfr(err, ~ tibble(forecast = .y, to_go = round(NJ - B$J), x = .x)) |> group_by(forecast, to_go) |> summarise(error = mean(x), .groups = "drop")
-  pairs <- list("Final - market only (value of Elo)" = c("final", "market"), "Final + goals model - final (value of goals)" = c("with_goals", "final"),
-                "Logarithmic - linear pooling" = c("log_pool", "final"), "Final - uniform (1/3)" = c("final", "uniform"))
+  pairs <- list("Without odds of the previous season" = c("without_previous", "market"), "xi_0 = 0.04 instead of 0.01" = c("short_memory", "market"),
+                "xi_0 = 0.01 all season" = c("long_memory", "market"), "Adding Goals all season" = c("with_goals", "market"),
+                "Three previous seasons" = c("three_seasons", "market"), "Goals with three previous seasons - Goals" = c("goals_three_seasons", "goals"),
+                "Goals - Elo" = c("goals", "elo"), "Market - uniform" = c("market", "uniform"))
   out$ablation <- imap_dfr(pairs, function(p, nm) { d <- err[[p[1]]] - err[[p[2]]]
     bind_rows(map_dfr(c("0", "1-2", "3-4"), ~ mutate(bootstrap_seasons(B$s[st == .x], d[st == .x]), stage = .x)), mutate(bootstrap_seasons(B$s, d), stage = "Total")) |> mutate(comparison = nm, .before = 1) })
 
-  # ---------- ClubElo and own Elo, J < 3 (only if 02_elo.R found data/clubelo.csv)
-  if (!is.null(e$clubelo_all)) {
-    ce <- function(f, a1, ax) { p <- pool(w, 0, a1, ax); mean(rps(p$p1, p$px, later$o1, later$o12)[f]) }
-    out$clubelo <- map_dfr(list(c("2324", "2425", "2526"), c("2425", "2526")), function(ss) { f <- later$s %in% ss & later$J < 3
-      tibble(seasons = paste(ss, collapse = " "), source = c("ClubElo", "ClubElo, previous seasons", "Own Elo", "No Elo"),
-             rps = c(ce(f, later$C1, later$Cx), if (length(ss) == 2) ce(f, later$D1, later$Dx) else NA, mean(rps_arm$final[f]), mean(rps_arm$market[f]))) })
-  }
-
-  # ---------- Hyperparameters: RPS over all the seasons, and rolling selection of xi, eta, w0 and kappa, for the two criteria
-  terms_of <- function(md) { cf <- g$tasks |> filter(model == md) |> distinct(xi, eta)
-    list(cf = cf, d = map(set_names(SEASONS[-1]), function(s) {
-      ix <- IX[[s]]$later; r <- P[[s]]$res[ix$row]; el <- e$own[[s]]$later; ini <- ix$J < ELO_J_MAX
-      map(seq_len(nrow(cf)), function(c) {
-        m <- g$pred[[task(md, s, cf$xi[c], cf$eta[c])]]$later; a <- m[, 1] - (r == "1"); b <- m[, 1] + m[, 2] - (r != "2"); sums <- function(x) rowsum(x[ini], ix$J[ini])[, 1]
-        da <- el[, 1] - m[, 1]; db <- el[, 1] + el[, 2] - m[, 1] - m[, 2]
-        list(n = length(a), late = sum(a[!ini]^2 + b[!ini]^2) / 2, J = sort(unique(ix$J[ini])), A = sums(a^2 + b^2), B = sums(a * da + b * db), C = sums(da^2 + db^2)) }) })) }
-  best <- function(D, c, ss) {
-    l <- map(ss, ~ D$d[[.x]][[c]]); get <- function(x) unlist(map(l, x)); J <- get("J"); A <- get("A"); Bq <- get("B"); C <- get("C"); nn <- sum(get("n")); late <- sum(get("late"))
-    f <- function(q) { w <- q[1] * exp(-q[2] * J); (late + sum(A + 2 * w * Bq + w^2 * C) / 2) / nn }
-    o <- map(list(c(.9, .5), c(.5, .05), c(.3, 3)), ~ optim(.x, f, method = "L-BFGS-B", lower = c(0, 0), upper = c(1, 5), control = list(factr = 1e3)))
-    o <- o[[which.min(map_dbl(o, "value"))]]; c(o$par, o$value)
-  }
-  surface <- rolling <- selected <- list()
-  for (md in c("cross-entropy", "squared error")) {
-    D <- terms_of(md); nc <- nrow(D$cf)
-    surface[[md]] <- D$cf |> mutate(criterion = md, rps = map_dbl(seq_len(nc), ~ best(D, .x, SEASONS[-1])[3]))
-    el <- map_dfr(EVAL, function(s) { q <- map(seq_len(nc), ~ best(D, .x, SEASONS[SEASONS >= "0607" & SEASONS < s])); c <- which.min(map_dbl(q, 3))
-      tibble(criterion = md, season = s, xi = D$cf$xi[c], eta = D$cf$eta[c], w0 = q[[c]][1], kappa = q[[c]][2]) })
-    p <- map_dfr(EVAL, function(s) { r <- el[el$season == s, ]; m <- g$pred[[task(md, s, r$xi, r$eta)]]$later; f <- later[later$s == s, ]; w <- ifelse(f$J < ELO_J_MAX, r$w0 * exp(-r$kappa * f$J), 0)
-      tibble(p1 = w * f$E1 + (1 - w) * m[, 1], px = w * f$Ex + (1 - w) * m[, 2]) })
-    er <- error(p$p1, p$px); rr <- rps(p$p1, p$px, later$o1, later$o12); selected[[md]] <- el
-    rolling[[md]] <- bind_rows(mutate(bootstrap_seasons(B$s, er - err$final), measure = "points", fixed = mean(err$final), rolling = mean(er)),
-                               mutate(bootstrap_seasons(later$s, rr - rps_arm$final), measure = "rps", fixed = mean(rps_arm$final), rolling = mean(rr))) |> mutate(criterion = md, .before = 1)
-  }
-  out$hyperparameter_surface <- bind_rows(surface); out$rolling_selection <- bind_rows(rolling); out$selected_hyperparameters <- bind_rows(selected)
+  # ---------- Ranked probability score of every value of xi and eta (J >= 3) and of xi_0 and eta (J < 3), 2006/07-2025/26; rolling selection
+  total <- function(pred, ok) { v <- map(SEASONS[-1], function(s) { ix <- IX[[s]]$later; k <- ok(ix$J); r <- P[[s]]$res[ix$row[k]]; m <- pred(s)[k, ]; rps(m[, 1], m[, 2], r == "1", r != "2") }); mean(unlist(v)) }
+  out$parameter_surface <- bind_rows(
+    g$tasks |> distinct(criterion = model, xi, eta) |> mutate(rps = pmap_dbl(list(criterion, xi, eta), function(md, x, h) total(function(s) g$pred[[task(md, s, x, h)]]$later, function(J) J >= J_START))),
+    s0$tasks |> filter(arm == "start") |> distinct(xi, eta) |> mutate(criterion = "start (xi_0)", rps = map2_dbl(xi, eta, function(x, h) total(function(s) start(s, x, h)$later, function(J) J < J_START))))
+  rl <- fo$res |> filter(variant == "none", season %in% EVAL) |> mutate(error = abs(model - final)) |> select(season, b, team, arm, error) |> pivot_wider(names_from = arm, values_from = error)
+  out$rolling_selection <- mutate(bootstrap_seasons(rl$season, rl$rolling - rl$fixed), measure = "points", fixed = mean(rl$fixed), rolling = mean(rl$rolling)); stopifnot(abs(mean(rl$fixed) - mean(err$market)) < 1e-3)
+  out$selected_parameters <- fo$rolling |> filter(s %in% EVAL) |> transmute(season = s, xi, xi_0 = xi0, eta)
 
   # ---------- Other figures quoted in the text
-  co <- later |> mutate(st = stage(J)) |> group_by(st) |> summarise(cor = cor(M1, E1), dg = mean(abs(M1 - G1)))
-  walk(match(STAGES, co$st), function(q) { note(paste0("cor_market_elo_", co$st[q]), co$cor[q]); note(paste0("diff_market_goals_", co$st[q]), co$dg[q]) })
-  # Elo during more matchdays: w0 exp(-kappa J) without cut, and with a floor, chosen with the previous seasons
-  dJ <- later |> transmute(s, J, a = M1 - o1, b = M1 + Mx - o12, da = E1 - M1, db = E1 + Ex - M1 - Mx) |> group_by(s, J) |>
-    summarise(A = sum(a^2 + b^2), Bq = sum(a * da + b * db), C = sum(da^2 + db^2), .groups = "drop")
-  walk(c("no_cut", "floor"), function(v) {
-    fw <- function(q, J) if (v == "floor") q[3] + (q[1] - q[3]) * exp(-q[2] * J) else q[1] * exp(-q[2] * J)
-    wv <- numeric(nrow(later))
-    for (ss in EVAL[-(1:2)]) {
-      a <- filter(dJ, s < ss); f <- function(q) { w <- fw(q, a$J); sum(a$A + 2 * w * a$Bq + w^2 * a$C) }
-      o <- map(list(c(.9, .5, .02), c(.5, .05, .1), c(.3, 3, 0)), ~ optim(if (v == "floor") .x else .x[1:2], f, method = "L-BFGS-B", lower = 0, upper = if (v == "floor") c(1, 5, 1) else c(1, 5)))
-      o <- o[[which.min(map_dbl(o, "value"))]]; k <- later$s == ss; wv[k] <- fw(o$par, later$J[k])
-    }
-    ok <- B$s %in% EVAL[-(1:2)]; p <- pool(wv); d <- bootstrap_seasons(B$s[ok], (error(p$p1, p$px) - err$final)[ok])
-    note(paste0("elo_", v, "_dif"), d$dif); note(paste0("elo_", v, "_low"), d$low); note(paste0("elo_", v, "_high"), d$high) })
+  gap <- sapply(2:length(SEASONS), function(k) as.numeric(min(P[[k]]$date) - max(P[[k - 1]]$date))); note("weight_last_match_previous_season", median(exp(-XI_START * gap)))
   # Pooling the published odds of block b with the model: weight v of the model, optimal and chosen with the previous seasons
   ob <- map_dfr(SEASONS[-1], function(s) {
-    m <- P[[s]]; ix <- IX[[s]]$own; M <- g$pred[[task("cross-entropy", s, XI, ETA)]]$own; el <- e$own[[s]]$own; w <- w_elo(ix$J); r <- m$res[ix$row]; s1 <- m$s1[ix$row]; sx <- m$sx[ix$row]
-    m1 <- ifelse(w > 0, w * el[, 1] + (1 - w) * M[, 1], M[, 1]); mx <- ifelse(w > 0, w * el[, 2] + (1 - w) * M[, 2], M[, 2])
+    m <- P[[s]]; ix <- IX[[s]]$own; M <- g$pred[[task("cross-entropy", s, XI, ETA)]]$own; k <- ix$J < J_START; M[k, ] <- start(s)$own[k, ]; r <- m$res[ix$row]; s1 <- m$s1[ix$row]; sx <- m$sx[ix$row]
+    m1 <- M[, 1]; mx <- M[, 2]
     tibble(s = s, a = s1 - (r == "1"), b = s1 + sx - (r != "2"), da = m1 - s1, db = m1 + mx - s1 - sx) }) |> filter(!is.na(a))
   v_opt <- function(x) min(1, max(0, -sum(x$a * x$da + x$b * x$db) / sum(x$da^2 + x$db^2)))
   ho <- map_dfr(EVAL, function(ss) { v <- v_opt(filter(ob, s < ss)); x <- filter(ob, s == ss); tibble(d = ((x$a + v * x$da)^2 + (x$b + v * x$db)^2 - x$a^2 - x$b^2) / 2) })
