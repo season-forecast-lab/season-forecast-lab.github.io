@@ -1,8 +1,8 @@
-# Dynamic model (Section 6.4): a state-space model of the log-ratio of goal rates implied by the odds, estimated with a Kalman
+# Dynamic model (Section 4.5): a state-space model of the log-ratio of goal rates implied by the odds, estimated with a Kalman
 # filter.   Writes work/dynamic.rds.   About 5 minutes with 12 cores.
 #   D_k = log(lambda_H / lambda_A) of the 1-X-2 probabilities (rho = 0) = h + s_i - s_j + e;  s_i: random walk, sigma_d per matchday
-#   Start of a season: s_i ~ N(b * strength at the end of the previous season, tau^2), with another line for the teams that change
-#   division and another mean for those promoted from the third tier. No Elo rating is used.
+#   Start of a season: s_i ~ N(phi * strength at the end of the previous season, sigma_z^2). The teams that are new in the division start at
+#   the average (previous strength 0). No Elo rating is used.
 #   G_k = log(lambda_H * lambda_A) = c + u_i + u_j + e, with the same scheme (it only affects the draws)
 # Parameters by maximum likelihood with the seasons before each one (from 2006/07). Same blocks and use of the published odds of
 # block b as in 04_forecasts.R.
@@ -39,32 +39,27 @@ end_of <- map(by_season, function(m) {
   list(s = setNames(a$m[1:n] - mean(a$m[1:n]), t), u = setNames(b$m[1:n], t), h = a$m[n + 1], c = b$m[n + 1]) })
 info <- function(d, s) {
   prev <- SEASONS[match(s, SEASONS) - 1]; m <- by_season[[paste(d, s, sep = "|")]]; t <- sort(unique(c(m$home, m$away)))
-  f1 <- end_of[[paste(d, prev, sep = "|")]]; f2 <- end_of[[paste(setdiff(names(DIVISIONS), d), prev, sep = "|")]]
-  type <- ifelse(t %in% names(f1$s), 1, ifelse(t %in% names(f2$s), 2, 3))          # same division, other division, third tier
-  list(m = m, teams = t, type = type, x = unname(ifelse(type == 1, f1$s[t], ifelse(type == 2, f2$s[t], 0))),
-       u = unname(ifelse(type == 1, f1$u[t], 0)), h = f1$h, c = f1$c)
+  f1 <- end_of[[paste(d, prev, sep = "|")]]; stays <- t %in% names(f1$s)
+  list(m = m, teams = t, x = unname(ifelse(stays, f1$s[t], 0)), u = unname(ifelse(stays, f1$u[t], 0)), h = f1$h, c = f1$c)
 }
 INFO <- list(); for (d in names(DIVISIONS)) for (s in SEASONS[-1]) INFO[[paste(d, s, sep = "|")]] <- info(d, s)
 
-# Parameters: b1, a2, b2, a3, log tau1, log tau2, log tau3, log sigma_d, log sigma_e (lines and deviations by type of team)
-START_D <- list(second = c(0.8, 0.3, 0.5, -0.2, log(c(.15, .2, .2, .04, .1))), first = c(0.9, -0.3, 0.3, 0, log(c(.15, .2, .2, .035, .1))))
+# Parameters: phi, log sigma_z, log sigma_d, log sigma_e
+START_D <- list(second = c(0.8, log(c(0.15, 0.04, 0.1))), first = c(0.9, log(c(0.15, 0.035, 0.1))))
 START_G <- c(0.7, log(c(0.06, 0.008, 0.07)))
-filter_d <- function(th, z, ...) {
-  m0 <- c(0, th[2], th[4])[z$type] + c(th[1], th[3], 0)[z$type] * z$x
-  kalman(z$m, z$m$D, -1, m0, exp(2 * th[4 + z$type]), z$h, 0.03^2, exp(th[8]), exp(th[9]), ...)
-}
+filter_d <- function(th, z, ...) kalman(z$m, z$m$D, -1, th[1] * z$x, rep(exp(2 * th[2]), length(z$x)), z$h, 0.03^2, exp(th[3]), exp(th[4]), ...)
 filter_g <- function(th, z, ...) kalman(z$m, z$m$G, 1, th[1] * z$u, rep(exp(2 * th[2]), length(z$u)), z$c, 0.08^2, exp(th[3]), exp(th[4]), ...)
 fit_dynamic <- function(d, s) {
   zz <- INFO[paste(d, SEASONS[SEASONS >= "0607" & SEASONS < s], sep = "|")]
   run <- function(f, th0, sd) optim(th0, function(th) {
     v <- tryCatch(-sum(vapply(zz, function(z) f(th, z)$ll, 0)), error = function(e) Inf) + sum(((th - th0) / sd)^2) / 2; if (is.finite(v)) v else 1e6
   }, method = "BFGS", control = list(maxit = 60, reltol = 1e-7))$par
-  list(D = run(filter_d, START_D[[d]], c(rep(0.5, 4), rep(1, 5))), G = run(filter_g, START_G, c(0.5, 1, 1, 1)))
+  list(D = run(filter_d, START_D[[d]], c(0.5, 1, 1, 1)), G = run(filter_g, START_G, c(0.5, 1, 1, 1)))
 }
 
 one_season <- function(d, s) {
   set.seed(as.integer(s) + 7); th <- fit_dynamic(d, s); z <- INFO[[paste(d, s, sep = "|")]]; m <- z$m; n <- length(z$teams)
-  fD <- filter_d(th$D, z, keep = TRUE); fG <- filter_g(th$G, z, keep = TRUE); sd_d <- exp(th$D[8]); sd_e <- exp(th$D[9])
+  fD <- filter_d(th$D, z, keep = TRUE); fG <- filter_g(th$G, z, keep = TRUE); sd_d <- exp(th$D[3]); sd_e <- exp(th$D[4])
   PH <- c("1" = 3, "X" = 1, "2" = 0)[m$res]; PA <- c("1" = 0, "X" = 1, "2" = 3)[m$res]
   add <- function(k, a, b) as.numeric(rowsum(c(a, b, numeric(n)), c(m$i[k], m$j[k], 1:n)))
   final <- add(seq_len(nrow(m)), PH, PA); grid <- seq(-3, 3, by = 0.02); ng <- length(grid)
