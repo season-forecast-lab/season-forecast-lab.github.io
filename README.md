@@ -35,18 +35,28 @@ hours and the odds of the next round from several bookmakers, so that its figure
 
 ## Validation
 
+One command repeats the whole validation, from the download of the data, and compares the new files of `results/` with the published ones:
+
+```
+Rscript validation/run_all.R
+```
+
+It takes half an hour with 22 cores. If it is interrupted, `Rscript validation/run_all.R 04` continues from the script 04. It runs these scripts, which can also be run one by one:
+
 ```
 Rscript validation/01_data.R         # downloads and prepares the data (a few minutes)
-Rscript validation/02_elo.R          # Elo rating and Elo model (1 min)
+Rscript validation/02_elo.R          # Elo rating, Elo model and ordered logit (1 min)
 Rscript validation/03_grid.R         # Market model with every value of xi and eta, only the season in progress (15 min)
 Rscript validation/03a_start.R       # Market model with the odds of the previous season, first matchdays (3 min)
 Rscript validation/03b_goals.R       # Goals model (5 min)
+Rscript validation/03c_home_advantage.R   # Market model with a home advantage of each team (1 min)
 Rscript validation/04_forecasts.R    # Market: forecasts of final points and intervals before every round (25 min)
-Rscript validation/05_dynamic.R      # Dynamic Model (5 min)
+Rscript validation/04b_available_odds.R   # Market with fewer or more odds of the matches not played (8 min)
+Rscript validation/05_dynamic.R      # Dynamic Model (6 min)
 Rscript validation/06_tables.R       # results/*.csv (1 min)
 ```
 
-Times with 12 cores; the variable `CORES` sets their number. `validation/check_fast.R` checks the fast functions used in the estimation and
+Times with 12 cores; the variable `CORES` sets their number. The versions of R and of the packages used are in `results/versions.csv`. `validation/check_fast.R` checks the fast functions used in the estimation and
 in the validation against slower and simpler versions.
 
 The columns `low` and `high` (alone or after the name of a measure) are 95% bootstrap intervals over seasons.
@@ -54,6 +64,9 @@ The columns `low` and `high` (alone or after the name of a measure) are 95% boot
 | Paper | File in `results/` |
 |---|---|
 | Section 3 (matches) | `dataset.csv` |
+| Section 4.1 (variance of the goals; home advantage of each team) | `text_figures.csv`; `ablation.csv` (Home advantage of each team) |
+| Section 4.2 (ordered logit) | `accuracy_by_stage.csv` (ordered_logit), `ablation.csv` (Ordered logit - Elo) |
+| Section 4.5 (weekly coefficient) | `weekly_coefficient.csv` |
 | Section 4.7 (drift of the strengths) | `drift.csv`, `drift_by_lag.csv` |
 | Section 5.2 (penalty of *Goals*) | `goals_eta.csv` |
 | Table 1 and Figure 1 | `accuracy_by_stage.csv`, `error_curve.csv` |
@@ -61,7 +74,10 @@ The columns `low` and `high` (alone or after the name of a measure) are 95% boot
 | Table 2, and *Goals* with three previous seasons (Section 6.1) | `ablation.csv`; last row of each league, `dynamic_differences.csv` (average) |
 | Section 6.3 | `parameter_surface.csv`, `rolling_selection.csv`, `selected_parameters.csv`; comparison with the *Dynamic Model*, `dynamic_differences.csv` (dynamic - rolling Market) |
 | Table 3 and Figure 2 | `intervals.csv`, `interval_differences.csv`, `interval_rules.csv`, `dynamic.csv` |
+| Section 6.4 (ranges of positions; share of the simulations inside ranges and intervals) | `position_ranges.csv` |
 | Figure 3 | `reliability.csv`, `zone_skill.csv` |
+| Section 6.5 (available odds) | `available_odds.csv` |
+| Section 7.4 (overreaction of the market) | `ablation.csv` (Correcting the overreaction of the market) |
 | Other figures quoted in the text | `text_figures.csv` |
 | Forecast of each team before each round, 2008/09-2025/26 | `validation_first.csv`, `validation_second.csv` |
 

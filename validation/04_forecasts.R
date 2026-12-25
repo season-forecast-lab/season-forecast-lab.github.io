@@ -25,7 +25,7 @@ for (division in divisions_arg()) {
     m <- matches[[win$s[k]]] |> mutate(day = ceiling(row_number() / per_day)); m <- m[m$day >= win$from[k] & m$day < win$from[k] + 4, ]
     q <- fit_fast(m, max(m$date), 0, n); x <- q$a + q$d; x - mean(x) })
   pairs <- win |> inner_join(win, by = "s", relationship = "many-to-many") |> filter(from.y > from.x) |>
-    transmute(s, lag = from.y - from.x, v = map2_dbl(x.x, x.y, ~ mean((.y - .x)^2)))
+    transmute(s, lag = from.y - from.x, to = from.y, v = map2_dbl(x.x, x.y, ~ mean((.y - .x)^2)))
   slope <- function(ss) sqrt(max(coef(lm(v ~ lag, data = filter(pairs, s %in% ss)))[2], 0))
   drift <- map_dbl(set_names(SEASONS), function(s) if (s == SEASONS[1]) NA_real_ else slope(SEASONS[SEASONS < s]))
   saveRDS(list(drift = drift, drift_all = slope(SEASONS), pairs = pairs), work_file("drift", division))
@@ -89,7 +89,7 @@ for (division in divisions_arg()) {
   # Actual final table, with the tie-break rules
   actual <- map_dfr(SIM, function(s) { m <- matches[[s]]; t <- sort(unique(c(m$home, m$away))); set.seed(1)
     simulate_season(list(rho = 0), m[0, c("home", "away", "i", "j")], standings(m), t, t[is_reserve_team(t)], 1, played = m, zones = div$zones, n_relegated = div$n_relegated) |>
-      select(team, all_of(zone_names), relegation) |> rename_with(~ paste0(.x, "_actual"), -team) |> mutate(season = s) })
+      select(team, position = pos05, all_of(zone_names), relegation) |> rename_with(~ paste0(.x, "_actual"), -team) |> mutate(season = s) })
 
   # ---------- Rule of the intervals chosen with the previous seasons (interval score of the intervals of the rolling arm)
   d <- res |> filter(arm == "rolling") |> mutate(is = interval_score(p05, p95, final))

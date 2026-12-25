@@ -46,7 +46,8 @@ points_won <- function(m, n) {
 change_sd <- function(R, drift, early_sd) sqrt(early_sd^2 + drift^2 * (R + 1) * (2 * R + 1) / (6 * pmax(R, 1)))
 
 # p1, px, i, j: pending matches; changes: TRUE if the match is affected by the strength change; q: rho and starting goal rates;
-# sds: matrix teams x variants (a column of zeros = no change). One row per team and variant.
+# sds: matrix teams x variants (a column of zeros = no change). One row per team and variant: 90% interval of the points and range of positions,
+# share of the simulations inside each one (points and positions are whole numbers) and probability of each zone.
 simulate_fast <- function(p1, px, i, j, changes, q, points, sds, reserve, zones, n_relegated, n_sim = 4000, chunk = 500, h = 0.01) {
   n <- length(points); n_m <- length(p1); V <- ncol(sds); k <- seq_len(n)
   M <- replicate(V, matrix(0, n, n_sim), simplify = FALSE)
@@ -85,7 +86,9 @@ simulate_fast <- function(p1, px, i, j, changes, q, points, sds, reserve, zones,
     up <- matrix(up, n); if (length(reserves)) up[reserves, ] <- NA
     pz <- sapply(zones, function(z) rowMeans(up >= z[1] & up <= z[2]))
     qq <- apply(pts, 1, stats::quantile, c(0.05, 0.95), names = FALSE)
-    data.frame(k = k, v = v, p05 = qq[1, ], p95 = qq[2, ], pz, relegation = rowMeans(pos > n - n_relegated))
+    ps <- apply(pos, 1, stats::quantile, c(0.05, 0.95), names = FALSE, type = 1)
+    data.frame(k = k, v = v, p05 = qq[1, ], p95 = qq[2, ], pos05 = ps[1, ], pos95 = ps[2, ], share_points = rowMeans(pts >= qq[1, ] & pts <= qq[2, ]),
+               share_positions = rowMeans(pos >= ps[1, ] & pos <= ps[2, ]), pz, relegation = rowMeans(pos > n - n_relegated))
   }))
 }
 

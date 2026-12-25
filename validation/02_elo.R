@@ -3,6 +3,7 @@
 # results since 1993/94 with rules fixed in advance (World Football Elo Ratings): K = 20, home advantage of 100 points and
 # goal-difference multiplier. All the teams start at 1500; a team promoted from the third tier starts with the mean rating of the
 # teams that were relegated to it at the end of the previous season.
+# For comparison, the ordered logit of Hvattum and Arntzen (2010) with the difference of the same ratings, fitted to the results of the previous seasons.
 # The coefficients that turn the ratings into strengths are fitted before every block to the odds of the season in progress and of the
 # previous one, with the time decay of the *Market* model (XI). The longer memory XI_START of the first matchdays is not needed here.
 source("validation/common.R", encoding = "UTF-8")
@@ -56,6 +57,11 @@ fit_elo <- function(d, w, th0 = START) {
   suppressWarnings(optim(th0, function(p) ev(p)$f, function(p) ev(p)$g, method = "BFGS", control = list(maxit = 1000, reltol = 1e-12)))$par
 }
 
+# Ordered logit: thresholds t1 and t1 + exp(t2) and coefficient t3 of the difference of ratings; probabilities (home win, draw, away win)
+logit_probs <- function(t, x) { p2 <- plogis(t[1] - t[3] * x); p2x <- plogis(t[1] + exp(t[2]) - t[3] * x); cbind(1 - p2x, p2x - p2, p2) }
+fit_logit <- function(d) optim(c(-0.9, 0.2, 0.5), function(t) { p <- logit_probs(t, d$xh - d$xa); -sum(log(ifelse(d$res == "1", p[, 1], ifelse(d$res == "X", p[, 2], p[, 3])))) },
+                               method = "BFGS", control = list(maxit = 1000, reltol = 1e-12))$par
+
 results <- map_dfr(c(OLD_SEASONS, SEASONS), function(s) bind_rows(read_results("SP1", s), if (!s %in% NO_SECOND) read_results("SP2", s)))
 for (division in divisions_arg()) {
   z <- readRDS(work_file("matches", division)); matches <- z$matches; div <- FD_DIVISION[[division]]
@@ -85,6 +91,8 @@ for (division in divisions_arg()) {
     list(later = do.call(rbind, later), own = do.call(rbind, own), coef = do.call(rbind, coef))
   }
   f <- map(set_names(SEASONS[-1]), forecasts)                                                          # the first season has no previous odds
-  saveRDS(list(pred = list(own = map(f, ~ .x[c("later", "own")])), coef = map(f, "coef")), work_file("elo", division))
+  logit <- map(set_names(SEASONS[-1]), function(s) { ix <- z$index[[s]]$later; m <- matches[[s]]; at <- function(k) map2_dbl(as.character(ix$b), k[ix$row], ~ xs[[s]][[.x]][.y])
+    logit_probs(fit_logit(odds[odds$season < s, ]), at(m$i) - at(m$j))[, 1:2] })
+  saveRDS(list(pred = list(own = map(f, ~ .x[c("later", "own")]), logit = logit), coef = map(f, "coef")), work_file("elo", division))
   message(DIVISIONS[[division]]$name, ": Elo model ready")
 }

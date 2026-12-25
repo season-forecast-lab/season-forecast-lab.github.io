@@ -9,25 +9,29 @@ rps <- function(p1, px, o1, o12) ((p1 - o1)^2 + (p1 + px - o12)^2) / 2
 tables_of <- function(division) {
   out <- list(); txt <- list(); note <- function(key, value) txt[[length(txt) + 1]] <<- tibble(key = key, value = as.numeric(value))
   z <- readRDS(work_file("matches", division)); g <- readRDS(work_file("grid", division)); goals <- readRDS(work_file("goals", division)); s0 <- readRDS(work_file("start", division)); e <- readRDS(work_file("elo", division))$pred
+  hm <- readRDS(work_file("home", division)); av <- readRDS(work_file("available_odds", division))
   fo <- readRDS(work_file("forecasts", division)); dr <- readRDS(work_file("drift", division)); div <- DIVISIONS[[division]]
   P <- z$matches; IX <- z$index; n <- z$n; NJ <- 2 * (n - 1)
   task <- function(md, s, x = NULL, e = NULL) which(g$tasks$model == md & g$tasks$season == s & g$tasks$xi %in% x & g$tasks$eta %in% e)
   start <- function(s, x = XI_START, e = ETA, arm = "start") s0$pred[[which(s0$tasks$arm == arm & s0$tasks$season == s & s0$tasks$xi == x & s0$tasks$eta == e)]]
 
   # ---------- Probabilities of the matches after block b. N: only the season in progress; P: *Market* (J < 3, also the previous season with xi_0);
-  # S: xi_0 = 0.04; L: xi_0 all season; T: three previous seasons; G and H: *Goals* with one and three previous seasons; E: *Elo*
+  # S: xi_0 = 0.04; L: xi_0 all season; T: three previous seasons; G and H: *Goals* with one and three previous seasons; E: *Elo*;
+  # O: ordered logit with the Elo ratings; A: *Market* with a home advantage of each team
   later <- map_dfr(EVAL, function(s) {
     m <- P[[s]]; ix <- IX[[s]]$later; N <- g$pred[[task("cross-entropy", s, XI, ETA)]]$later; first <- ix$J < J_START
     with_start <- function(x) { x[!first, ] <- N[!first, ]; x }
     M <- with_start(start(s)$later); S <- with_start(start(s, XI)$later); L <- start(s, arm = "long")$later; Th <- with_start(start(s, arm = "three")$later)
-    G <- goals$later[[s]]; H <- goals$three[[s]]; E <- e$own[[s]]$later
+    G <- goals$later[[s]]; H <- goals$three[[s]]; E <- e$own[[s]]$later; O <- e$logit[[s]]; A <- hm$later[[s]]
     tibble(s = s, b = ix$b, J = ix$J, i = m$i[ix$row], j = m$j[ix$row], res = m$res[ix$row], N1 = N[, 1], Nx = N[, 2], M1 = M[, 1], Mx = M[, 2], S1 = S[, 1], Sx = S[, 2],
-           L1 = L[, 1], Lx = L[, 2], T1 = Th[, 1], Tx = Th[, 2], G1 = G[, 1], Gx = G[, 2], H1 = H[, 1], Hx = H[, 2], E1 = E[, 1], Ex = E[, 2])
+           L1 = L[, 1], Lx = L[, 2], T1 = Th[, 1], Tx = Th[, 2], G1 = G[, 1], Gx = G[, 2], H1 = H[, 1], Hx = H[, 2], E1 = E[, 1], Ex = E[, 2],
+           O1 = O[, 1], Ox = O[, 2], A1 = A[, 1], Ax = A[, 2])
   }) |> mutate(o1 = res == "1", o12 = res != "2")
   stopifnot(!anyNA(later))
   arm <- function(k) list(p1 = later[[paste0(k, "1")]], px = later[[paste0(k, "x")]]); wg <- pmin(0.10 * later$J / NJ, 1)
   arms <- list(elo = arm("E"), market = arm("M"), goals = arm("G"), without_previous = arm("N"), short_memory = arm("S"), long_memory = arm("L"), three_seasons = arm("T"),
                goals_three_seasons = arm("H"), with_goals = list(p1 = wg * later$G1 + (1 - wg) * later$M1, px = wg * later$Gx + (1 - wg) * later$Mx),
+               ordered_logit = arm("O"), own_home_advantage = arm("A"),
                uniform = list(p1 = rep(1/3, nrow(later)), px = rep(1/3, nrow(later))))
   rps_arm <- map(arms, ~ rps(.x$p1, .x$px, later$o1, later$o12))
 
@@ -52,9 +56,18 @@ tables_of <- function(division) {
   pairs <- list("Without odds of the previous season" = c("without_previous", "market"), "xi_0 = 0.04 instead of 0.01" = c("short_memory", "market"),
                 "xi_0 = 0.01 all season" = c("long_memory", "market"), "Adding Goals all season" = c("with_goals", "market"),
                 "Three previous seasons" = c("three_seasons", "market"), "Goals with three previous seasons - Goals" = c("goals_three_seasons", "goals"),
-                "Goals - Elo" = c("goals", "elo"), "Market - uniform" = c("market", "uniform"))
+                "Goals - Elo" = c("goals", "elo"), "Ordered logit - Elo" = c("ordered_logit", "elo"), "Home advantage of each team" = c("own_home_advantage", "market"), "Market - uniform" = c("market", "uniform"))
   out$ablation <- imap_dfr(pairs, function(p, nm) { d <- err[[p[1]]] - err[[p[2]]]
     bind_rows(map_dfr(c("0", "1-2", "3-4"), ~ mutate(bootstrap_seasons(B$s[st == .x], d[st == .x]), stage = .x)), mutate(bootstrap_seasons(B$s, d), stage = "Total")) |> mutate(comparison = nm, .before = 1) })
+
+  # Overreaction of the market to runs of good or bad results (Section 7.4): the remaining points of a team above the forecast, per match, are
+  # regressed on the points won so far above those expected from the odds, per match; the forecasts are corrected with the slope of the previous seasons
+  luck <- map_dfr(names(IX)[names(IX) >= "0607"], function(s) { m <- P[[s]]; t <- sort(unique(m$home)); map_dfr(sort(unique(m$block)), function(b) { y <- m[m$block < b & !is.na(m$s1), ]
+    tibble(season = s, b = b, team = t, luck = points_won(y, n) - as.numeric(rowsum(c(3 * y$s1 + y$sx, 3 * y$s2 + y$sx, numeric(n)), c(y$i, y$j, 1:n)))) }) })
+  lk <- fo$res |> filter(arm == "fixed", variant == "none") |> inner_join(luck, by = c("season", "b", "team")) |> mutate(rest = NJ - J) |> filter(J >= 3, rest >= 1) |> mutate(y = (final - model) / rest, x = luck / J)
+  lk <- map_dfr(EVAL, function(s) { k <- coef(lm(y ~ 0 + x, filter(lk, season < s), weights = rest))[[1]]; filter(lk, season == s) |> mutate(slope = k, dif = abs(model + k * x * rest - final) - abs(model - final)) })
+  note("overreaction_slope", unique(lk$slope[lk$season == max(EVAL)]))
+  out$ablation <- bind_rows(out$ablation, mutate(bootstrap_seasons(lk$season, lk$dif), stage = "J >= 3", comparison = "Correcting the overreaction of the market"))
 
   # ---------- Ranked probability score of every value of xi and eta (J >= 3) and of xi_0 and eta (J < 3), 2006/07-2025/26; rolling selection
   total <- function(pred, ok) { v <- map(SEASONS[-1], function(s) { ix <- IX[[s]]$later; k <- ok(ix$J); r <- P[[s]]$res[ix$row[k]]; m <- pred(s)[k, ]; rps(m[, 1], m[, 2], r == "1", r != "2") }); mean(unlist(v)) }
@@ -95,9 +108,27 @@ tables_of <- function(division) {
     pmap_dfr(function(calibration, measure, stage) { x <- by_season[by_season$stage == stage, ]; a <- x[x$calibration == calibration, ]; b <- x[x$calibration == "none", ]
       stopifnot(all(a$season == b$season), all(a$size == b$size)); mutate(bootstrap_seasons(a$season, a[[measure]] - b[[measure]], a$size), calibration = calibration, measure = measure, stage = stage, .before = 1) })
   out$interval_rules <- distinct(chosen, season, rule)
-  out$drift <- tibble(season = names(dr$drift), drift = unname(dr$drift), drift_all = dr$drift_all)
+  out$drift <- tibble(season = names(dr$drift), drift = unname(dr$drift), drift_all = dr$drift_all,      # and without the windows that reach the last four matchdays
+                      drift_without_last_matchdays = sqrt(coef(lm(v ~ lag, filter(dr$pairs, to < max(to) - 2)))[[2]]))
   out$drift_by_lag <- dr$pairs |> group_by(lag) |> summarise(variance = mean(v), n = n())
   note("drift_r2", summary(lm(variance ~ lag, out$drift_by_lag, weights = n))$r.squared)
+
+  # 90% ranges of final positions: coverage, and share of the simulations inside the ranges and inside the intervals of the points
+  rg <- bind_rows(mutate(prod, calibration = "production"), mutate(filter(d, variant == "none", season %in% EVAL), calibration = "none")) |> mutate(inside_range = position_actual >= pos05 & position_actual <= pos95)
+  out$position_ranges <- bind_rows(rg, mutate(rg, stage = "Total")) |> group_by(calibration, stage) |>
+    summarise(coverage = mean(inside_range), coverage_low = bootstrap_seasons(season, inside_range)$low, coverage_high = bootstrap_seasons(season, inside_range)$high, positions = mean(pos95 - pos05 + 1),
+              share_of_simulations = mean(share_positions), share_of_simulations_points = mean(share_points), .groups = "drop")
+
+  # ---------- Odds available for the matches that have not been played (Section 6.5)
+  av <- av |> mutate(error = abs(model - final), inside = final >= p05 & final <= p95, is = interval_score(p05, p95, final)); nx <- filter(av, information == "next block")
+  out$available_odds <- map_dfr(unique(av$information), function(i) { x <- filter(av, information == i); stopifnot(all(x$season == nx$season), all(x$b == nx$b), all(x$k == nx$k))
+    mutate(bootstrap_seasons(x$season, x$error - nx$error), information = i, error = mean(x$error), error_before_matchday_3 = mean(x$error[x$J < 3]), coverage = mean(x$inside), interval_score = mean(x$is), .before = 1) })
+
+  # ---------- Variance of the goals of each team in a season divided by their mean, and differences in home advantage between teams (Section 4.1)
+  gl <- bind_rows(P, .id = "s"); vr <- function(t, g) mean(tapply(g, paste(gl$s, t), function(x) var(x) / mean(x)))
+  note("goals_variance_to_mean_home", vr(gl$home, gl$hg)); note("goals_variance_to_mean_away", vr(gl$away, gl$ag))
+  ef <- pivot_wider(hm$effect, names_from = half, values_from = effect, names_prefix = "h") |> drop_na()      # a team that withdrew has no second half
+  note("home_advantage_common", mean(ef$common)); note("home_advantage_sd_between_teams", sd((ef$h1 + ef$h2) / 2)); note("home_advantage_correlation_between_halves", cor(ef$h1, ef$h2))
 
   # ---------- Reliability and skill of the zone probabilities
   L <- map_dfr(zn, function(q) tibble(zone = q, season = prod$season, J = prod$J, p = prod[[q]], y = as.numeric(prod[[paste0(q, "_actual")]]))) |> filter(!is.na(p))
@@ -132,4 +163,8 @@ cl <- start_cluster(2)
 clusterExport(cl, c("tables_of", "STAGES", "stage", "stage5", "rps"))
 r <- parLapply(cl, names(DIVISIONS), function(d) tables_of(d)); stopCluster(cl)
 for (nm in names(r[[1]])) write_csv(bind_rows(r[[1]][[nm]], r[[2]][[nm]]), file.path("results", paste0(nm, ".csv")))
+write_csv(readRDS(work_file("weekly_coefficient")), "results/weekly_coefficient.csv")
+# Versions of R and of the packages used
+write_csv(tibble(package = c("R", "tidyverse", "dplyr", "tidyr", "purrr", "readr", "tibble", "stringr", "lubridate", "ggplot2", "ggtext", "rmarkdown")) |>
+            mutate(version = map_chr(package, ~ if (.x == "R") as.character(getRversion()) else as.character(packageVersion(.x)))), "results/versions.csv")
 message("Written: ", paste0("results/", names(r[[1]]), ".csv", collapse = ", "))

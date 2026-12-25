@@ -1,5 +1,5 @@
 # Dynamic model (Section 4.5): a state-space model of the log-ratio of goal rates implied by the odds, estimated with a Kalman
-# filter.   Writes work/dynamic.rds.   About 5 minutes with 12 cores.
+# filter.   Writes work/dynamic.rds and work/weekly_coefficient.rds.   About 6 minutes with 12 cores.
 #   D_k = log(lambda_H / lambda_A) of the 1-X-2 probabilities (rho = 0) = h + s_i - s_j + e;  s_i: random walk, sigma_d per matchday
 #   Start of a season: s_i ~ N(phi * strength at the end of the previous season, sigma_z^2). The teams that are new in the division start at
 #   the average (previous strength 0). No Elo rating is used.
@@ -15,11 +15,13 @@ obs <- map_dfr(names(DIVISIONS), function(d) imap_dfr(readRDS(work_file("matches
   m |> transmute(division = d, season = s, block, home, away, i, j, res, s1, sx, D = log(lh / la), G = log(lh * la)) }))
 by_season <- split(obs, list(obs$division, obs$season), sep = "|")
 
-# Filter of one season. sign = -1 (D) or +1 (G); m0, v0: initial mean and variance of the teams; c0, vc: constant (h or c)
-kalman <- function(m, y, sign, m0, v0, c0, vc, sd_d, sd_e, sd_c = 0.005, keep = FALSE) {
+# Filter of one season. sign = -1 (D) or +1 (G); m0, v0: initial mean and variance of the teams; c0, vc: constant (h or c); weekly: coefficient of
+# the strengths per matchday (1 in the model of the paper)
+kalman <- function(m, y, sign, m0, v0, c0, vc, sd_d, sd_e, sd_c = 0.005, keep = FALSE, weekly = 1) {
   n <- length(m0); x <- c(m0, c0); P <- diag(c(v0, vc)); ll <- 0; before <- 0; played <- 0; states <- list()
   for (b in sort(unique(m$block))) {
     k <- which(m$block == b); J <- played / (n / 2); dJ <- J - before; before <- J; played <- played + length(k)
+    if (dJ > 0 && weekly != 1) { w <- c(rep(weekly^dJ, n), 1); x <- x * w; P <- P * outer(w, w) }
     if (dJ > 0) diag(P) <- diag(P) + c(rep(sd_d^2, n), sd_c^2) * dJ
     k <- k[!is.na(y[k])]; nk <- length(k)
     if (nk) {
@@ -95,4 +97,14 @@ todo <- expand_grid(d = names(DIVISIONS), s = rev(EVAL)); cl <- start_cluster()
 clusterExport(cl, c("N_SIM_VAL", "INFO", "START_D", "START_G", "kalman", "filter_d", "filter_g", "fit_dynamic", "one_season"))
 r <- bind_rows(clusterMap(cl, one_season, todo$d, todo$s, .scheduling = "dynamic")); stopCluster(cl)
 saveRDS(r, work_file("dynamic"))
+
+# Weekly coefficient on the strengths of Lopez, Matthews and Baumer (2018), estimated together with the other parameters for each season
+weekly_coefficient <- function(d, s) {
+  zz <- INFO[paste(d, SEASONS[SEASONS >= "0607" & SEASONS < s], sep = "|")]; th0 <- c(START_D[[d]], 0); sd <- c(0.5, 1, 1, 1, 50)      # 1 + th[5] / 100, practically without prior
+  th <- optim(th0, function(th) { v <- tryCatch(-sum(vapply(zz, function(z) filter_d(th[1:4], z, weekly = 1 + th[5] / 100)$ll, 0)), error = function(e) Inf) + sum(((th - th0) / sd)^2) / 2; if (is.finite(v)) v else 1e6 },
+              method = "BFGS", control = list(maxit = 60, reltol = 1e-9))$par
+  tibble(division = d, season = s, weekly_coefficient = 1 + th[5] / 100, phi = th[1])
+}
+cl <- start_cluster(); clusterExport(cl, c("INFO", "START_D", "kalman", "filter_d", "weekly_coefficient"))
+w <- bind_rows(clusterMap(cl, weekly_coefficient, todo$d, todo$s, .scheduling = "dynamic")) |> arrange(division, season); stopCluster(cl); saveRDS(w, work_file("weekly_coefficient"))
 r |> group_by(division) |> summarise(error = mean(abs(dynamic - final)), coverage = mean(final >= p05 & final <= p95)) |> print()
