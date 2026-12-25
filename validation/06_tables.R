@@ -110,13 +110,15 @@ tables_of <- function(division) {
   # ---------- Dynamic model, same teams and blocks
   dy <- readRDS(work_file("dynamic")) |> filter(division == .env$division) |>
     inner_join(transmute(prod, season, b, team, model, l0 = p05, u0 = p95), by = c("season", "b", "team")); stopifnot(nrow(dy) == nrow(B))
+  # Market with xi, xi_0 and eta chosen with the previous seasons only, like the parameters of the dynamic model (Section 6.3)
+  dy <- left_join(dy, fo$res |> filter(arm == "rolling", variant == "none") |> transmute(season, b, team, rolling = model), by = c("season", "b", "team")); stopifnot(nrow(dy) == nrow(B), !anyNA(dy$rolling))
   E <- list(production = abs(dy$model - dy$final), dynamic = abs(dy$dynamic - dy$final), average = abs((dy$model + dy$dynamic) / 2 - dy$final))
   CB <- list(production = dy$final >= dy$l0 & dy$final <= dy$u0, dynamic = dy$final >= dy$p05 & dy$final <= dy$p95)
   IS <- list(production = interval_score(dy$l0, dy$u0, dy$final), dynamic = interval_score(dy$p05, dy$p95, dy$final))
   gr <- list("0" = stage(dy$J) == "0", "1-2" = stage(dy$J) == "1-2", "J 0-2" = dy$J < 3, "Total" = rep(TRUE, nrow(dy)))
   out$dynamic <- imap_dfr(gr, function(f, nm) map_dfr(names(E), ~ tibble(model = .x, stage = nm, error = mean(E[[.x]][f]), coverage = if (is.null(CB[[.x]])) NA else mean(CB[[.x]][f]), interval_score = if (is.null(IS[[.x]])) NA else mean(IS[[.x]][f]))))
   out$dynamic_differences <- imap_dfr(gr, function(f, nm) { bs <- function(x, model, measure) mutate(bootstrap_seasons(dy$season[f], x[f]), model = model, measure = measure, stage = nm)
-    bind_rows(bs(E$dynamic - E$production, "dynamic", "points"), bs(E$average - E$production, "average", "points"), bs(IS$dynamic - IS$production, "dynamic", "interval score")) })
+    bind_rows(bs(E$dynamic - E$production, "dynamic", "points"), bs(E$dynamic - abs(dy$rolling - dy$final), "dynamic - rolling Market", "points"), bs(E$average - E$production, "average", "points"), bs(IS$dynamic - IS$production, "dynamic", "interval score")) })
   # Limit: expected points with the pre-match odds of every match, known only as the season advances
   note("error_with_all_odds", mean(unlist(map(EVAL, function(s) { m <- P[[s]]; m <- m[!is.na(m$s1), ]
     abs(as.numeric(rowsum(c(3 * m$s1 + m$sx, 3 * m$s2 + m$sx, numeric(n)), c(m$i, m$j, 1:n))) - points_won(m, n)) }))))

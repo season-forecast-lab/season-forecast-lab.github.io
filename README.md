@@ -59,7 +59,7 @@ The columns `low` and `high` (alone or after the name of a measure) are 95% boot
 | Table 1 and Figure 1 | `accuracy_by_stage.csv`, `error_curve.csv` |
 | Section 6.1 (*Dynamic Model* and *Market*) | `dynamic_differences.csv` |
 | Table 2, and *Goals* with three previous seasons (Section 6.1) | `ablation.csv`; last row of each league, `dynamic_differences.csv` (average) |
-| Section 6.3 | `parameter_surface.csv`, `rolling_selection.csv`, `selected_parameters.csv` |
+| Section 6.3 | `parameter_surface.csv`, `rolling_selection.csv`, `selected_parameters.csv`; comparison with the *Dynamic Model*, `dynamic_differences.csv` (dynamic - rolling Market) |
 | Table 3 and Figure 2 | `intervals.csv`, `interval_differences.csv`, `interval_rules.csv`, `dynamic.csv` |
 | Figure 3 | `reliability.csv`, `zone_skill.csv` |
 | Other figures quoted in the text | `text_figures.csv` |
